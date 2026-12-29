@@ -1,6 +1,6 @@
 # Bản sửa: quota Antigravity và Claude, nhắc lịch
 
-Đây là Smooth 0.6.0 của [fursonek/smooth](https://github.com/fursonek/smooth) (GPL-3.0) đã được sửa (12/2026), nằm ở nhánh `custom`.
+Đây là Smooth 0.6.0 của [fursonek/smooth](https://github.com/fursonek/smooth) (GPL-3.0) đã được sửa (12/2026), nằm ở nhánh `develop`; `main` giữ giống bản gốc.
 
 ## Đã thêm
 
