@@ -399,6 +399,11 @@ fn rows(l: &mut List, p: Page) {
                 let gone = s.clone();
                 l.button(&name, &sub, tr("Remove"), Act::Set(Rc::new(move |c| c.ai.sources.retain(|x| *x != gone))));
             }
+            // Signs one more Antigravity account in, for the script that writes their limits.
+            let add = std::env::var("USERPROFILE").map(|d| format!(r"{d}\smooth-antigravity\add-account.cmd")).unwrap_or_default();
+            if std::path::Path::new(&add).is_file() {
+                l.button("Antigravity", "", tr("Add account"), Act::Url(add));
+            }
             l.field(tr("Something else"), tr("A JSON file or an https:// address"), Field::Limits, "C:\\…\\limits.json");
             l.button(tr("Example of such a file"), tr("Any program or script can write one"), tr("Copy"), Act::Copy(EXAMPLE.into()));
             if !st.accounts.is_empty() {

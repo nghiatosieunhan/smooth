@@ -555,3 +555,4 @@ km/h = km/h
 20 s = 20 秒
 Auto = 自动
 Shown as = 显示名称
+Add account = 添加账号
