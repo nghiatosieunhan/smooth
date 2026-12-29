@@ -97,7 +97,7 @@ fn detail(st: &State, i: Island) -> String {
         }),
         Island::Network => format!("{} {}, {} {}", tr("Download"), speed(s.down), tr("Upload"), speed(s.up)),
         Island::Ai => {
-            let all: Vec<_> = on_bar(st).map(|(p, w)| format!("{} {}", p.name, percent(st.cfg.ai.shown(w.used / 100.0)))).collect();
+            let all: Vec<_> = on_bar(st).map(|(p, w)| format!("{} {}", st.cfg.ai.name(&p.id, &p.name), percent(st.cfg.ai.shown(w.used / 100.0)))).collect();
             let what = if st.cfg.ai.count == Count::Left && !all.is_empty() { format!("{} ", tr("Left:")) } else { String::new() };
             what + &all.join(", ")
         }
@@ -395,7 +395,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 f.add(20.0, |ui, r| ui.p.ring(r.cx(), r.cy(), 8.5, 3.0, shown, load_color(&c, v), load_track(&c, v)));
                 f.gap(7.0);
                 if cfg.detail == Detail::Names {
-                    f.text(&p.name, 12.5, 400, c.dim);
+                    f.text(cfg.name(&p.id, &p.name), 12.5, 400, c.dim);
                     f.gap(5.0);
                 }
                 f.sized(&percent(shown), "88%", 13.0, 600, c.text);

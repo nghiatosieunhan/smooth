@@ -1118,6 +1118,7 @@ impl App {
                 }
                 if st.accounts != accounts || st.found != found {
                     (st.accounts, st.found) = (accounts, found);
+                    self.name_drafts();
                     self.dirty |= topic::LIMITS;
                 }
                 self.limits();
@@ -1739,6 +1740,7 @@ impl App {
                 for (f, t) in [(Field::Name, &c.general.name), (Field::Font, &c.look.font), (Field::Github, &c.feeds.github)] {
                     self.st.drafts.insert(f, TextBox::new(t));
                 }
+                self.name_drafts();
                 self.st.autostart = crate::install::autostart();
                 self.st.claude_ready = crate::install::claude_ready();
             }
@@ -1960,6 +1962,15 @@ impl App {
             }
         }
     }
+    /// The names in the settings, except the one being typed.
+    fn name_drafts(&mut self) {
+        for p in &self.st.accounts {
+            let f = Field::rename(&p.id);
+            if self.st.field != Some(f) {
+                self.st.drafts.insert(f, TextBox::new(self.st.cfg.ai.name(&p.id, &p.name)));
+            }
+        }
+    }
     /// Say when a limit is nearly used up, and when it is back.
     fn limits(&mut self) {
         let now = util::now();
@@ -1970,7 +1981,7 @@ impl App {
                 let is = w.current(now);
                 let was = self.used_up.insert((p.id.clone(), w.label.clone(), w.length), is.used);
                 if let Some(t) = was.and_then(|was| usage::turn(was, is.used)).filter(|_| seat != Seat::Hidden) {
-                    news.push((p.name.clone(), t, is));
+                    news.push((self.st.cfg.ai.name(&p.id, &p.name).to_string(), t, is));
                 }
             }
         }

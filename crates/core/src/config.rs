@@ -300,6 +300,8 @@ pub struct Ai {
     pub warn: bool,
     /// By account. For the others see `usage::seats`.
     pub accounts: BTreeMap<String, Seat>,
+    /// What the user calls an account, by account. The others keep the name they came with.
+    pub names: BTreeMap<String, String>,
 }
 
 impl Default for General {
@@ -392,10 +394,23 @@ impl Default for Feeds {
 
 impl Default for Ai {
     fn default() -> Self {
-        Self { t3: true, claude: true, codex: true, sources: vec![], number: Number::Fullest, count: Count::Left, detail: Detail::Rings, warn: true, accounts: BTreeMap::new() }
+        Self { t3: true, claude: true, codex: true, sources: vec![], number: Number::Fullest, count: Count::Left, detail: Detail::Rings, warn: true, accounts: BTreeMap::new(), names: BTreeMap::new() }
     }
 }
 impl Ai {
+    /// What an account is called on screen.
+    pub fn name<'a>(&'a self, id: &str, own: &'a str) -> &'a str {
+        self.names.get(id).map_or(own, String::as_str)
+    }
+    /// Take a typed name. An empty one, or the name it came with, leaves the account as it was.
+    pub fn rename(&mut self, id: &str, own: &str, typed: &str) {
+        let typed = typed.trim();
+        if typed.is_empty() || typed == own {
+            self.names.remove(id);
+        } else {
+            self.names.insert(id.into(), typed.into());
+        }
+    }
     /// What to show for a limit of which this share, 0–1, is used.
     pub fn shown(&self, used: f32) -> f32 {
         match self.count {
@@ -557,5 +572,22 @@ mod tests {
         let c = Config::parse("[look]\ntint = 9.0\naccent = \"red\"\n[alerts]\nseconds = 0\n");
         assert_eq!((c.look.tint, c.look.accent.as_str(), c.alerts.seconds), (0.95, "", 2));
         assert_eq!(Config::parse("[look]\naccent = \"windows\"\n").look.accent, "windows");
+    }
+}
+
+#[cfg(test)]
+mod rename_tests {
+    use super::Ai;
+
+    #[test]
+    fn an_account_can_be_renamed_and_named_back() {
+        let mut ai = Ai::default();
+        assert_eq!(ai.name("claude", "Claude"), "Claude");
+        ai.rename("claude", "Claude", "  Work  ");
+        assert_eq!(ai.name("claude", "Claude"), "Work");
+        ai.rename("claude", "Claude", " ");
+        assert!(ai.names.is_empty());
+        ai.rename("claude", "Claude", "Claude");
+        assert!(ai.names.is_empty());
     }
 }

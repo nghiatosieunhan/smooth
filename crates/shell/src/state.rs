@@ -116,6 +116,17 @@ pub enum Field {
     Filter,
     /// The search in what was copied.
     Clips,
+    /// The name of an AI limit account in the settings; see `Field::rename`.
+    Rename(u64),
+}
+
+impl Field {
+    /// The field for the name of this account. Stays the same however the accounts are ordered.
+    pub fn rename(id: &str) -> Field {
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        std::hash::Hash::hash(id, &mut h);
+        Field::Rename(std::hash::Hasher::finish(&h))
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]

@@ -316,8 +316,9 @@ fn plan(ui: &mut Ui, r: Rect, p: &Plan) {
         let w = ui.p.measure(&old, 11.5, 400) + 4.0;
         ui.right(&old, h.cut_right(w), 11.5, 400, c.faint);
     }
-    let w = ui.p.measure(&p.name, 14.0, 600).min(h.w) + 7.0;
-    ui.text(&p.name, h.cut_left(w), 14.0, 600, c.text);
+    let name = st.cfg.ai.name(&p.id, &p.name);
+    let w = ui.p.measure(name, 14.0, 600).min(h.w) + 7.0;
+    ui.text(name, h.cut_left(w), 14.0, 600, c.text);
     if p.name != p.maker {
         ui.text(&p.maker, h, 12.0, 400, c.faint);
     }

@@ -412,7 +412,9 @@ fn rows(l: &mut List, p: Page) {
                             c.ai.accounts.insert(id.clone(), s);
                         })
                     };
-                    l.pick(&p.name, &sub, &[(tr("On the bar"), Seat::Bar), (tr("In the panel"), Seat::Panel), (tr("Hidden"), Seat::Hidden)].map(|(n, s)| (n, seat == s, to(s))));
+                    l.pick(cfg.ai.name(&p.id, &p.name), &sub, &[(tr("On the bar"), Seat::Bar), (tr("In the panel"), Seat::Panel), (tr("Hidden"), Seat::Hidden)].map(|(n, s)| (n, seat == s, to(s))));
+                    let own = if cfg.ai.names.contains_key(&p.id) { p.name.as_str() } else { "" };
+                    l.field(tr("Shown as"), own, Field::rename(&p.id), &p.name);
                 }
             }
             l.section(tr("On the bar"));
