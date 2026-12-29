@@ -556,3 +556,5 @@ km/h = km/h
 Auto = Otomatik
 Shown as = Görünen ad
 Add account = Hesap ekle
+Move up = Yukarı taşı
+Move down = Aşağı taşı

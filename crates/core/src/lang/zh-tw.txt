@@ -556,3 +556,5 @@ km/h = km/h
 Auto = 自動
 Shown as = 顯示名稱
 Add account = 新增帳號
+Move up = 上移
+Move down = 下移

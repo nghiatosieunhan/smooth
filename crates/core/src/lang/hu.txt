@@ -554,3 +554,5 @@ km/h = km/h
 Auto = Auto
 Shown as = Megjelenített név
 Add account = Fiók hozzáadása
+Move up = Feljebb
+Move down = Lejjebb

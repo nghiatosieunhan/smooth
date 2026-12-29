@@ -300,6 +300,8 @@ pub struct Ai {
     pub warn: bool,
     /// By account. For the others see `usage::seats`.
     pub accounts: BTreeMap<String, Seat>,
+    /// The accounts in the order the user wants them. See `usage::arrange`.
+    pub order: Vec<String>,
     /// What the user calls an account, by account. The others keep the name they came with.
     pub names: BTreeMap<String, String>,
 }
@@ -394,7 +396,7 @@ impl Default for Feeds {
 
 impl Default for Ai {
     fn default() -> Self {
-        Self { t3: true, claude: true, codex: true, sources: vec![], number: Number::Fullest, count: Count::Left, detail: Detail::Rings, warn: true, accounts: BTreeMap::new(), names: BTreeMap::new() }
+        Self { t3: true, claude: true, codex: true, sources: vec![], number: Number::Fullest, count: Count::Left, detail: Detail::Rings, warn: true, accounts: BTreeMap::new(), order: vec![], names: BTreeMap::new() }
     }
 }
 impl Ai {

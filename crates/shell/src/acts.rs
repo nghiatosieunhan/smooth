@@ -377,6 +377,22 @@ impl App {
                 self.set(|c| c.weather.town = Some(t));
             }
             Act::Set(f) => self.set(|c| f(c)),
+            Act::MoveAccount(id, up) => {
+                let mut order: Vec<String> = self.st.accounts.iter().map(|p| p.id.clone()).collect();
+                let Some(i) = order.iter().position(|x| *x == id) else { return };
+                let Some(j) = (if up { i.checked_sub(1) } else { Some(i + 1).filter(|j| *j < order.len()) }) else { return };
+                // Moving an account never changes where any of them is shown.
+                let held: Vec<_> = order.iter().cloned().zip(smooth_core::usage::seats(&self.st.cfg.ai, &self.st.accounts)).collect();
+                order.swap(i, j);
+                self.set(|c| {
+                    for (id, seat) in held {
+                        c.ai.accounts.entry(id).or_insert(seat);
+                    }
+                    c.ai.order = order;
+                });
+                smooth_core::usage::arrange(&mut self.st.accounts, &self.st.cfg.ai.order);
+                self.dirty |= topic::LIMITS | topic::VIEW;
+            }
             Act::Autostart(on) => {
                 if let Err(e) = crate::install::set_autostart(on) {
                     self.say(tr("That did not work"), &e.message());

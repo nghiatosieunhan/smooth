@@ -557,3 +557,5 @@ km/h = km/h
 Auto = Tự động
 Shown as = Tên hiển thị
 Add account = Thêm tài khoản
+Move up = Chuyển lên
+Move down = Chuyển xuống

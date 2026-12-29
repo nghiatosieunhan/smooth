@@ -553,3 +553,5 @@ km/h = km/h
 Auto = Auto
 Shown as = Wyświetlana nazwa
 Add account = Dodaj konto
+Move up = Przesuń w górę
+Move down = Przesuń w dół

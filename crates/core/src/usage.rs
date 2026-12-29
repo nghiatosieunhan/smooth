@@ -101,6 +101,11 @@ pub fn seats(cfg: &Ai, plans: &[Plan]) -> Vec<Seat> {
         .collect()
 }
 
+/// Puts the accounts in the user's order. The ones it does not name keep theirs, after the others.
+pub fn arrange(plans: &mut [Plan], order: &[String]) {
+    plans.sort_by_key(|p| order.iter().position(|id| *id == p.id).unwrap_or(order.len()));
+}
+
 /// The same account can be read in more than one way: keep the newest numbers, in the order of first sight. When a limit starts over is
 /// as true as before if only an older reading says it.
 pub fn merge(all: Vec<Plan>) -> Vec<Plan> {
@@ -414,6 +419,13 @@ mod tests {
         let p = |id: &str, seen| Plan { id: id.into(), seen, ..Default::default() };
         let m = merge(vec![p("a", 1), p("b", 5), p("a", 3), p("b", 2)]);
         assert_eq!(m.iter().map(|p| (p.id.as_str(), p.seen)).collect::<Vec<_>>(), [("a", 3), ("b", 5)]);
+    }
+    #[test]
+    fn accounts_come_in_the_order_asked_for() {
+        let p = |id: &str| Plan { id: id.into(), ..Default::default() };
+        let mut all = [p("a"), p("b"), p("new"), p("c")];
+        arrange(&mut all, &["c".to_string(), "gone".to_string(), "a".to_string()]);
+        assert_eq!(all.map(|p| p.id), ["c", "a", "b", "new"]);
     }
     #[test]
     fn one_account_of_each_service_is_on_the_bar() {

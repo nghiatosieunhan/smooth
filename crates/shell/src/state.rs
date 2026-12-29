@@ -235,6 +235,8 @@ pub enum Act {
     Copy(String),
     Town(Town),
     Set(Change),
+    /// One place up (true) or down in the list of AI accounts.
+    MoveAccount(String, bool),
     Autostart(bool),
     Claude(Claude),
     /// Ask for a new version now.

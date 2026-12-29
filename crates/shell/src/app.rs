@@ -1111,7 +1111,8 @@ impl App {
                 st.github = v;
                 self.dirty |= topic::GITHUB;
             }
-            Msg::Limits(accounts, found) => {
+            Msg::Limits(mut accounts, found) => {
+                smooth_core::usage::arrange(&mut accounts, &st.cfg.ai.order);
                 if st.found.codex_since != found.codex_since {
                     // A new account's lower usage is not a reset of the previous plan.
                     self.used_up.retain(|(id, _, _), _| id != "codex");

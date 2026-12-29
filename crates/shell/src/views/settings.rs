@@ -161,6 +161,35 @@ impl List<'_, '_, '_> {
             }
         }
     }
+    /// One account in one card: its name to type over, where it is shown, and its place in the list.
+    fn account(&mut self, id: &str, own: &str, sub: &str, places: &[Pick], up: bool, down: bool) {
+        const ARROWS: f32 = 52.0;
+        let w = places.iter().map(|i| self.ui.p.measure(i.0, 12.5, 600)).fold(0.0, f32::max) + 16.0;
+        let w = (w * places.len() as f32).min((self.a.w - 2.0 * ROW_PAD) * 0.56);
+        let r = self.a.cut_top(68.0).inset(0.0, 3.0);
+        if self.dry {
+            return;
+        }
+        let c = self.ui.c;
+        self.ui.p.fill(r, ROW_RADIUS, c.card);
+        let q = r.inset(ROW_PAD, 0.0);
+        let left = q.w - w - ARROWS - 16.0;
+        self.ui.field(rect(q.x, q.y + 6.0, left, 32.0), Field::rename(id), own, None, 13.0);
+        if let Some(s) = self.ui.out.spots.last_mut() {
+            s.detail = tr("Shown as").into();
+        }
+        self.ui.text(sub, rect(q.x + 4.0, q.y + 41.0, left - 4.0, 16.0), 11.5, 400, c.faint);
+        let from = self.ui.out.spots.len();
+        let items: Vec<_> = places.iter().map(|(l, on, f)| (l.to_string(), *on, Act::Set(f.clone()))).collect();
+        self.ui.segments(rect(q.x + left + 10.0, r.cy() - 17.0, w, 34.0), &items);
+        self.ui.out.spots[from..].iter_mut().for_each(|s| s.detail = own.into());
+        let x = q.right() - ARROWS;
+        for (k, show, glyph, label, to_top) in [(0.0, up, g::UP, tr("Move up"), true), (1.0, down, g::DOWN, tr("Move down"), false)] {
+            if show {
+                self.ui.icon_button(rect(x + 26.0 * k, r.cy() - 13.0, 26.0, 26.0), glyph, label, Act::MoveAccount(id.into(), to_top)).detail = own.into();
+            }
+        }
+    }
     fn note(&mut self, s: &str) {
         let w = self.a.w - 8.0;
         let h = self.ui.p.shared().measure(s, 12.5, 400, Some(w)).1;
@@ -408,7 +437,7 @@ fn rows(l: &mut List, p: Page) {
             l.button(tr("Example of such a file"), tr("Any program or script can write one"), tr("Copy"), Act::Copy(EXAMPLE.into()));
             if !st.accounts.is_empty() {
                 l.section(tr("Accounts"));
-                for (p, seat) in st.accounts.iter().zip(seats(&cfg.ai, &st.accounts)) {
+                for (i, (p, seat)) in st.accounts.iter().zip(seats(&cfg.ai, &st.accounts)).enumerate() {
                     let used = p.main(cfg.ai.number, utc(st)).map_or(String::new(), |w| limit(&cfg.ai, w.used));
                     let sub = if p.maker == p.name { used } else { format!("{}, {used}", p.maker) };
                     let to = |s: Seat| -> Change {
@@ -417,9 +446,10 @@ fn rows(l: &mut List, p: Page) {
                             c.ai.accounts.insert(id.clone(), s);
                         })
                     };
-                    l.pick(cfg.ai.name(&p.id, &p.name), &sub, &[(tr("On the bar"), Seat::Bar), (tr("In the panel"), Seat::Panel), (tr("Hidden"), Seat::Hidden)].map(|(n, s)| (n, seat == s, to(s))));
-                    let own = if cfg.ai.names.contains_key(&p.id) { p.name.as_str() } else { "" };
-                    l.field(tr("Shown as"), own, Field::rename(&p.id), &p.name);
+                    // Renamed, the card still says which account it is.
+                    let sub = if cfg.ai.names.contains_key(&p.id) { format!("{}, {}", p.name, limit_or(&sub, &p.maker)) } else { sub };
+                    let places = [(tr("On the bar"), Seat::Bar), (tr("In the panel"), Seat::Panel), (tr("Hidden"), Seat::Hidden)].map(|(n, s)| (n, seat == s, to(s)));
+                    l.account(&p.id, &p.name, &sub, &places, i > 0, i + 1 < st.accounts.len());
                 }
             }
             l.section(tr("On the bar"));
@@ -528,6 +558,11 @@ fn accent(l: &mut List) {
         };
         l.ui.spot(r, name, 13.0, Act::Set(Rc::new(move |c| c.look.accent = v.clone()))).role = Role::Radio(*hex == cur);
     }
+}
+
+/// What is left of a limit, or whose account it is where there is no limit to tell.
+fn limit_or<'a>(sub: &'a str, maker: &'a str) -> &'a str {
+    if sub.is_empty() { maker } else { sub }
 }
 
 fn short_url(u: &str) -> String {

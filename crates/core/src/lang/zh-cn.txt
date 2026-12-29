@@ -556,3 +556,5 @@ km/h = km/h
 Auto = 自动
 Shown as = 显示名称
 Add account = 添加账号
+Move up = 上移
+Move down = 下移

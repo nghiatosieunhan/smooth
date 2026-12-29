@@ -556,3 +556,5 @@ km/h = km/h
 Auto = 自動
 Shown as = 表示名
 Add account = アカウントを追加
+Move up = 上へ移動
+Move down = 下へ移動
