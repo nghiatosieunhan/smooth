@@ -103,6 +103,19 @@ pub fn at(st: &State, ctx: Ctx, x: f32, y: f32, s: (f32, f32)) -> Rect {
     let top = if y + s.1 > ctx.h - MARGIN { y - s.1 } else { y };
     rect(x.clamp(MARGIN, (ctx.w - s.0 - MARGIN).max(MARGIN)), top.clamp(MARGIN, (ctx.h - s.1 - MARGIN).max(MARGIN)), s.0, s.1)
 }
+/// How far above and below the pointer stays free, so that the line pointed at stays in sight.
+const CLEAR: f32 = 20.0;
+/// A panel at the pointer: below it, or above, and shorter when neither has room for all of it.
+/// `least` is the smallest height it works at; a screen without that much gets it over the pointer.
+pub fn by_pointer(ctx: Ctx, x: f32, y: f32, s: (f32, f32), least: f32) -> Rect {
+    let (below, above) = (ctx.h - MARGIN - y - CLEAR, y - CLEAR - MARGIN);
+    let down = below >= s.1 || above < s.1 && below >= above;
+    let w = s.0.min(ctx.w - 2.0 * MARGIN);
+    let h = s.1.min(if down { below } else { above }).max(least.min(s.1));
+    let left = (x - 2.0 * CLEAR).clamp(MARGIN, (ctx.w - w - MARGIN).max(MARGIN));
+    let top = if down { y + CLEAR } else { y - CLEAR - h };
+    rect(left, top.clamp(MARGIN, (ctx.h - h - MARGIN).max(MARGIN)), w, h)
+}
 pub fn middle(ctx: Ctx, s: (f32, f32)) -> Rect {
     rect(((ctx.w - s.0) / 2.0).round(), ((ctx.h - s.1) / 2.0 - 12.0).max(MARGIN).round(), s.0, s.1)
 }
@@ -114,6 +127,21 @@ mod tests {
     fn screen(w: f32, h: f32) -> (Ctx, State) {
         let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
         (Ctx { apps: 0, monitor: 0, w, h }, State::new(Default::default(), look))
+    }
+    #[test]
+    fn what_opens_at_the_pointer_leaves_its_line_in_sight() {
+        let (ctx, _) = screen(1280.0, 720.0);
+        for y in [0.0, 100.0, 300.0, 360.0, 420.0, 600.0, 719.0] {
+            for x in [0.0, 640.0, 1279.0] {
+                let r = by_pointer(ctx, x, y, (800.0, 520.0), 300.0);
+                assert!(r.x >= MARGIN && r.right() <= ctx.w - MARGIN && r.y >= MARGIN && r.bottom() <= ctx.h - MARGIN, "{r:?} at {x},{y}");
+                assert!(r.y >= y + CLEAR || r.bottom() <= y - CLEAR, "{r:?} covers {y}");
+                assert!(r.h >= 300.0, "{r:?} at {x},{y}");
+            }
+        }
+        // With room enough it is below, as tall as ever.
+        let (ctx, _) = screen(1920.0, 1080.0);
+        assert_eq!(by_pointer(ctx, 500.0, 200.0, (800.0, 520.0), 300.0), rect(460.0, 220.0, 800.0, 520.0));
     }
     fn shared() -> Shared {
         Gfx::fonts().unwrap()

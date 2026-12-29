@@ -6,31 +6,55 @@ use crate::state::*;
 use crate::ui::*;
 use smooth_compose::{Align, TextStyle};
 use smooth_core::i18n::{plural, tr};
+use smooth_core::picks::Board;
 use smooth_core::stash::{Sort, StashItem, StashKind};
 use smooth_core::{rect, Rect};
 
 const PAD: f32 = 18.0;
 const TOP: f32 = 44.0;
 const LIST: f32 = 440.0;
+/// The least height the panel works at, when it has to fit above or below the pointer.
+pub const LEAST: f32 = 300.0;
+/// How tall the list must be for the closer look to fit beside it.
+const CLOSER: f32 = 260.0;
 const ROW: f32 = 56.0;
 const HEAD: f32 = 28.0;
 /// Pictures stand next to each other when there is nothing else in the list.
 pub const COLS: usize = 4;
 const CELL: f32 = 138.0;
+/// The row that chooses between what was copied, emoji and the like.
+const TABS: f32 = 34.0;
+/// The type size of an emoji, and the square its picture is kept in.
+pub const EMOJI: f32 = 26.0;
+pub const STAMP: f32 = 40.0;
 /// How many rows Page Up and Page Down go.
 pub const PAGE: usize = 6;
 
 pub fn size(ctx: Ctx) -> (f32, f32) {
-    (800.0f32.min(ctx.w - 24.0), (PAD + TOP + 12.0 + LIST + 12.0 + 20.0 + PAD).min(ctx.h - 24.0))
+    (800.0f32.min(ctx.w - 24.0), (PAD + TABS + 10.0 + TOP + 12.0 + LIST + 12.0 + 20.0 + PAD).min(ctx.h - 24.0))
 }
 fn grid(st: &State) -> bool {
     st.sort == Sort::Pictures
+}
+fn board_name(b: Board) -> &'static str {
+    match b {
+        Board::Copied => tr("Clipboard"),
+        Board::Emoji => tr("Emoji"),
+        Board::Kaomoji => tr("Kaomoji"),
+        Board::Symbols => tr("Symbols"),
+    }
 }
 
 pub fn draw(ui: &mut Ui) {
     let (st, c) = (ui.st, ui.c);
     let mut a = ui.p.area().inset(PAD, PAD);
+    let boards: Vec<_> = Board::ALL.iter().map(|b| (board_name(*b).to_string(), *b == st.board, Act::Board(*b))).collect();
+    ui.segments(a.cut_top(TABS), &boards);
+    a.cut_top(10.0);
     let mut top = a.cut_top(TOP);
+    if st.board != Board::Copied {
+        return picks(ui, top, a);
+    }
     let sorts: Vec<_> = Sort::ALL.iter().map(|s| (sort_name(*s).to_string(), *s == st.sort, Act::Sort(*s))).collect();
     let w: f32 = sorts.iter().map(|s| ui.p.measure(&s.0, 12.5, 600) + 26.0).fold(0.0, f32::max) * sorts.len() as f32;
     ui.segments(top.cut_right(w.min(top.w * 0.55)), &sorts);
@@ -54,14 +78,7 @@ pub fn draw(ui: &mut Ui) {
     let n = plural(st.clips.len() as u64, "item", "items");
     let w = ui.p.measure(&n, 11.5, 400) + 4.0;
     ui.right(&n, foot.cut_right(w), 11.5, 400, c.faint);
-    for (key, what) in [("Enter", tr("Paste")), ("Ctrl + Enter", tr("Only copy")), ("Ctrl + P", tr("Keep")), ("Del", tr("Delete")), ("Esc", tr("Close"))] {
-        let k = foot.cut_left(ui.p.measure(key, 11.0, 600) + 12.0);
-        ui.p.fill(k, 6.0, c.track);
-        ui.center(key, k, 11.0, 600, c.dim);
-        foot.cut_left(7.0);
-        let w = ui.p.measure(what, 11.5, 400) + 18.0;
-        ui.text(what, foot.cut_left(w), 11.5, 400, c.faint);
-    }
+    hints(ui, foot, &[("Enter", tr("Paste")), ("Ctrl + Enter", tr("Only copy")), ("Ctrl + P", tr("Keep")), ("Del", tr("Delete")), ("Esc", tr("Close"))]);
 
     if st.clips.is_empty() {
         if !st.draft(Field::Clips).trim().is_empty() {
@@ -78,12 +95,95 @@ pub fn draw(ui: &mut Ui) {
         ui.out.body = Some((a, st.clips.len().div_ceil(COLS) as f32 * CELL));
         return;
     }
-    let side = a.cut_right(a.w * 0.42);
-    a.cut_right(14.0);
+    // A short panel has no room for the closer look: the list takes all of it.
+    let side = (a.h >= CLOSER).then(|| {
+        let side = a.cut_right(a.w * 0.42);
+        a.cut_right(14.0);
+        side
+    });
     let pins = pins(st);
     ui.out.body = Some((a, st.clips.len() as f32 * ROW + if pins > 0 { HEAD * if pins < st.clips.len() { 2.0 } else { 1.0 } } else { 0.0 }));
-    if let Some(i) = st.clips.get(st.selected).and_then(|id| st.stash.get(*id)) {
+    if let (Some(side), Some(i)) = (side, st.clips.get(st.selected).and_then(|id| st.stash.get(*id))) {
         closer(ui, i, side);
+    }
+}
+
+/// The keys and what they do, along the bottom.
+fn hints(ui: &mut Ui, mut foot: Rect, keys: &[(&str, &str)]) {
+    let c = ui.c;
+    for (key, what) in keys {
+        let k = foot.cut_left(ui.p.measure(key, 11.0, 600) + 12.0);
+        ui.p.fill(k, 6.0, c.track);
+        ui.center(key, k, 11.0, 600, c.dim);
+        foot.cut_left(7.0);
+        let w = ui.p.measure(what, 11.5, 400) + 18.0;
+        ui.text(what, foot.cut_left(w), 11.5, 400, c.faint);
+    }
+}
+
+fn pick_height(b: Board) -> f32 {
+    if b == Board::Kaomoji {
+        46.0
+    } else {
+        52.0
+    }
+}
+/// Emoji, kaomoji or symbols: the search, and room for the grid.
+fn picks(ui: &mut Ui, top: Rect, mut a: Rect) {
+    let st = ui.st;
+    ui.field(top, Field::Clips, tr("Search"), Some(g::SEARCH), 15.0);
+    a.cut_top(12.0);
+    let foot = a.cut_bottom(20.0);
+    a.cut_bottom(12.0);
+    hints(ui, foot, &[("Enter", tr("Insert")), ("Ctrl + Enter", tr("Only copy")), ("Esc", tr("Close"))]);
+    if st.picks.is_empty() {
+        return ui.empty(a, g::SEARCH, tr("Nothing found"), st.draft(Field::Clips));
+    }
+    let rows = (st.picks.len() - st.picks_used).div_ceil(st.board.cols());
+    let lately = if st.picks_used > 0 { 2.0 * HEAD + pick_height(st.board) } else { 0.0 };
+    ui.out.body = Some((a, lately + rows as f32 * pick_height(st.board)));
+}
+fn pick_grid(ui: &mut Ui) {
+    let (st, c) = (ui.st, ui.c);
+    let (cols, height) = (st.board.cols(), pick_height(st.board));
+    let size = match st.board {
+        Board::Kaomoji => 13.5,
+        Board::Symbols => 20.0,
+        _ => EMOJI,
+    };
+    let mut a = ui.p.area();
+    let row = |ui: &mut Ui, a: &mut Rect, from: usize, to: usize| {
+        for (k, r) in a.cut_top(height).columns(cols, 2.0).into_iter().enumerate().take(to - from) {
+            let n = from + k;
+            let (text, words) = st.picks[n];
+            let q = r.inset(0.0, 1.0);
+            let on = n == st.selected;
+            if on {
+                ui.out.ring = Some((q, 12.0));
+            }
+            ui.spot(q, words, 12.0, Act::Pick(n)).role = Role::Radio(on);
+            if !ui.p.sees(q) {
+                continue;
+            }
+            match st.stamps.get(text) {
+                // On whole pixels, or it would be soft.
+                Some(b) => {
+                    let (k, at) = (ui.p.scale, q.center(STAMP, STAMP));
+                    ui.p.image(b, rect((at.x * k).round() / k, (at.y * k).round() / k, at.w, at.h), 0.0, 1.0);
+                }
+                // Its picture is on the way: drawing it here would hold everything up.
+                None if st.board == Board::Emoji && st.stamps_coming => {}
+                None => ui.center(text, q, size, 400, c.text),
+            }
+        }
+    };
+    if st.picks_used > 0 {
+        ui.text(tr("Recent"), a.cut_top(HEAD).inset(6.0, 0.0), 12.0, 600, c.faint);
+        row(ui, &mut a, 0, st.picks_used);
+        ui.text(tr("All"), a.cut_top(HEAD).inset(6.0, 0.0), 12.0, 600, c.faint);
+    }
+    for from in (st.picks_used..st.picks.len()).step_by(cols) {
+        row(ui, &mut a, from, (from + cols).min(st.picks.len()));
     }
 }
 
@@ -102,6 +202,9 @@ fn pins(st: &State) -> usize {
 
 pub fn body(ui: &mut Ui) {
     let (st, c) = (ui.st, ui.c);
+    if st.board != Board::Copied {
+        return pick_grid(ui);
+    }
     let mut a = ui.p.area();
     if grid(st) {
         for (n, row) in st.clips.chunks(COLS).enumerate() {
@@ -282,6 +385,9 @@ fn closer(ui: &mut Ui, i: &StashItem, a: Rect) {
     }
     more.push(if i.pinned { (g::UNPIN, tr("Unpin"), Act::StashPin(i.id)) } else { (g::PIN, tr("Keep"), Act::StashPin(i.id)) });
     more.push((g::DELETE, tr("Delete"), Act::StashDelete(i.id)));
+    if i.rich.is_some() {
+        more.push((g::TEXT, tr("Paste without formatting"), Act::PastePlain(i.id)));
+    }
     for (glyph, label, act) in more.into_iter().rev() {
         ui.icon_button(row.cut_right(36.0).center(34.0, 34.0), glyph, label, act).tip = Some(label.into());
     }

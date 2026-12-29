@@ -712,7 +712,7 @@ impl App {
                 }
             }
             VK_V if ctrl => {
-                if let Some(clipboard::Clip::Text(s)) = clipboard::read(host) {
+                if let Some(clipboard::Clip::Text(s) | clipboard::Clip::Rich(s, _)) = clipboard::read(host) {
                     t.insert(&s);
                 }
             }
@@ -1043,7 +1043,10 @@ impl App {
         match k {
             Key::Win => toggle(self, What::Start, true),
             Key::Search => toggle(self, What::Start, false),
-            Key::Clips => toggle(self, What::Clips, false),
+            Key::Clips => {
+                toggle(self, What::Clips, false);
+                self.clips_to_pointer();
+            }
             Key::Sound => toggle(self, What::Quick(Quick::Sound), false),
             Key::Quick => toggle(self, What::Quick(Quick::Main), false),
             Key::Notifications => {

@@ -145,6 +145,14 @@ Pasting is a short wait rather than an action. The thing goes on the clipboard, 
 pressed once that window has had it for a moment and *every key is up*. An Enter still held down would repeat in the other window, and in a chat that
 sends the message. If the window does not come, or runs as administrator, it stays with copying, and the pill says so.
 
+A text keeps the looks it came with (`HTML Format`, rich text) beside its words; the oldest looks are let go of first when they take
+too much room. Emoji, kaomoji and symbols (`core/picks.rs`) are boards of the same panel. They are typed as Unicode input, so that what
+is on the clipboard stays there. A colour emoji takes milliseconds to draw on the
+processor, so they are drawn once at the start into pictures off the main thread (`compose/stamps.rs`) and the grid is painted from those.
+
+Win+V opens the panel beside the pointer (`layout::by_pointer`), where the typing usually is, rather than out of the pill: below the pointer
+or above it, and shorter when neither has room for all of it. It does not call a hidden bar back.
+
 A picture counts as a screenshot if it comes from a program that takes them, or right after the keys for one. It then flies from
 the pointer to its place in the pill. While the editor of the Snipping Tool is in front, each stroke copies the picture again;
 only the last version is worth keeping, so it replaces the one before.
@@ -283,7 +291,7 @@ Every file is written next to the old one and then swapped in, so a power cut le
 
 - `smooth --try` starts beside the taskbar and takes no keys.
 - `smooth --render <view> out.png [light] [pl|ru] [scale=1.5] [wall=picture.jpg]` paints one view with made-up data and no window: `bar`, `home`,
-  `month`, `notes`, `start`, `search`, `clips`, `clips-pictures`, `shot`, `quick`, `wifi`, `sound`, `weather`, `switcher`, `settings-look`, `widget-ai`, `pill-timer`, `update`, `updating`…
+  `month`, `notes`, `start`, `search`, `clips`, `clips-pictures`, `clips-emoji`, `shot`, `quick`, `wifi`, `sound`, `weather`, `switcher`, `settings-look`, `widget-ai`, `pill-timer`, `update`, `updating`…
 - `smooth --render layers <folder> <view>…` takes views apart: the content without the glass, icons on their own, and `layers.json` with where it all goes.
   Views can have a value there, such as `pill-volume:0.4` or `search:timer 10`. Pictures and the film are put together from these.
 - `SMOOTH_HOME` is the data folder. Two copies with different folders can run at once.

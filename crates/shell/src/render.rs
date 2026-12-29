@@ -12,6 +12,7 @@ use smooth_core::edit::TextBox;
 use smooth_core::feeds::{Sky, Town, Weather};
 use smooth_core::i18n::tr;
 use smooth_core::ics::Event;
+use smooth_core::picks::Board;
 use smooth_core::release::{Note, Release, Version};
 use smooth_core::removal::{Entry, Remove};
 use smooth_core::stash::{Picture, Sort, StashKind};
@@ -114,6 +115,16 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                 _ => {}
             }
             What::Update
+        }
+        "clips-emoji" | "clips-kaomoji" | "clips-symbols" => {
+            st.board = match name {
+                "clips-emoji" => Board::Emoji,
+                "clips-kaomoji" => Board::Kaomoji,
+                _ => Board::Symbols,
+            };
+            (st.picks, st.picks_used) = st.board.find("", &["😂".into(), "👍".into(), "❤️".into(), "→".into()]);
+            st.field = Some(Field::Clips);
+            What::Clips
         }
         "clips" | "clips-pictures" | "clips-search" | "clips-empty" | "shot" | "pill-shot" => {
             copy(st);

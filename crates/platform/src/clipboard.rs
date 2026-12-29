@@ -1,5 +1,6 @@
 //! Reading and writing the clipboard. Anything a password manager marks as secret is ignored.
 use crate::image::Pixels;
+use smooth_core::stash::Rich;
 use windows::core::*;
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Gdi::*;
@@ -11,6 +12,8 @@ use windows::Win32::UI::Shell::*;
 #[derive(Clone, Debug, PartialEq)]
 pub enum Clip {
     Text(String),
+    /// A text that came with a look: bold, colours, links behind words.
+    Rich(String, Rich),
     Files(Vec<String>),
     Image(Pixels),
     /// A picture as a PNG file has it, with whatever is transparent in it.
@@ -58,6 +61,10 @@ pub fn watch(h: isize) {
 const LONGEST: usize = 200_000;
 /// Nor are more files than this. A part of them would look like all, and long lists take Windows ever longer.
 const MOST_FILES: u32 = 2_000;
+/// A look larger than this is left behind.
+const LONGEST_LOOK: usize = 500_000;
+const HTML: PCWSTR = w!("HTML Format");
+const RTF: PCWSTR = w!("Rich Text Format");
 /// The name under which programs leave a picture as a PNG file.
 const PNG: PCWSTR = w!("PNG");
 
@@ -120,7 +127,9 @@ fn read_open() -> Option<Clip> {
             return Some(Clip::Files(dropped(d))).filter(|c| *c != Clip::Files(vec![]));
         }
         if has(CF_UNICODETEXT.0 as u32) {
-            return text_in(HGLOBAL(GetClipboardData(CF_UNICODETEXT.0 as u32).ok()?.0)).map(Clip::Text);
+            let text = text_in(HGLOBAL(GetClipboardData(CF_UNICODETEXT.0 as u32).ok()?.0))?;
+            let rich = Rich { html: look(HTML), rtf: look(RTF) };
+            return Some(if rich == Rich::default() { Clip::Text(text) } else { Clip::Rich(text, rich) });
         }
         // The usual bitmap knows nothing of transparency.
         let png = RegisterClipboardFormatW(PNG);
@@ -132,6 +141,19 @@ fn read_open() -> Option<Clip> {
         }
         None
     }
+}
+
+/// One of the looks of the text on the open clipboard. Both are plain text up to their first zero.
+fn look(name: PCWSTR) -> Option<String> {
+    let format = unsafe { RegisterClipboardFormatW(name) };
+    unsafe { IsClipboardFormatAvailable(format) }.ok()?;
+    let g = HGLOBAL(unsafe { GetClipboardData(format) }.ok()?.0);
+    if unsafe { GlobalSize(g) } > LONGEST_LOOK {
+        return None;
+    }
+    let mut b = unsafe { copy(g) }?;
+    b.truncate(b.iter().position(|c| *c == 0).unwrap_or(b.len()));
+    String::from_utf8(b).ok().filter(|t| !t.is_empty())
 }
 
 /// Paths carried by a drag or a file copy; none if there are too many.
@@ -216,8 +238,17 @@ pub fn write(owner: isize, c: &Clip) -> bool {
     unsafe {
         let Some(_open) = Open::new(owner) else { return false };
         let _ = EmptyClipboard();
+        let words = |t: &str| put(CF_UNICODETEXT.0 as u32, &t.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect::<Vec<_>>());
         match c {
-            Clip::Text(t) => put(CF_UNICODETEXT.0 as u32, &t.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect::<Vec<_>>()),
+            Clip::Text(t) => words(t),
+            Clip::Rich(t, rich) => {
+                for (name, look) in [(HTML, &rich.html), (RTF, &rich.rtf)] {
+                    if let Some(l) = look {
+                        put(RegisterClipboardFormatW(name), &l.bytes().chain([0]).collect::<Vec<_>>());
+                    }
+                }
+                words(t)
+            }
             Clip::Files(f) => {
                 // DROPFILES: offset 20, unicode names, a double zero at the end.
                 let mut b = vec![0u8; 20];

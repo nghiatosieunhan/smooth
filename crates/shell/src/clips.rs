@@ -2,7 +2,7 @@
 //! a screenshot in the pill.
 use crate::app::{file, App, Tick};
 use crate::icons::BIG;
-use crate::jobs::Copied;
+use crate::jobs::{self, Copied};
 use crate::overlay::Slot;
 use crate::state::*;
 use crate::surface::Place;
@@ -14,8 +14,9 @@ use smooth_compose::Bitmap;
 use smooth_core::config::Island;
 use smooth_core::edit::TextBox;
 use smooth_core::i18n::tr;
+use smooth_core::picks::Board;
 use smooth_core::rect;
-use smooth_core::stash::{is_shot, Picture, Sort, StashKind};
+use smooth_core::stash::{is_shot, Picture, Rich, Sort, StashKind};
 use smooth_platform::image::Pixels;
 use smooth_platform::{apps, clipboard, keys, util, wins};
 use std::rc::Rc;
@@ -24,7 +25,12 @@ use windows::Win32::UI::Input::KeyboardAndMouse::*;
 
 /// On its way to where the user was writing.
 pub struct Pasting {
-    what: Option<StashKind>,
+    /// What still has to go on the clipboard.
+    what: Option<(StashKind, Option<Rich>)>,
+    /// Or what is typed there, so that the clipboard stays as it is.
+    typed: Option<&'static str>,
+    /// Whether that window has been called.
+    called: bool,
     to: isize,
     since: Instant,
     /// Since when that window has the keyboard.
@@ -83,6 +89,7 @@ impl App {
             }
         }
         self.keep_as(c.kind, c.picture);
+        self.st.stash.dress(c.rich);
         let Some(id) = self.st.stash.items.first().map(|i| i.id) else { return };
         if editing {
             self.sketch = Some(id);
@@ -139,27 +146,70 @@ impl App {
     /// Look up what the list shows, and stay with what was selected.
     pub fn list_clips(&mut self) {
         let st = &mut self.st;
+        if st.board != Board::Copied {
+            (st.picks, st.picks_used) = st.board.find(st.draft(Field::Clips), &st.stash.used);
+            st.selected = st.selected.min(st.picks.len().saturating_sub(1));
+            self.dirty |= topic::LISTS;
+            return;
+        }
         let on = st.clips.get(st.selected).copied();
         st.clips = st.stash.find(st.draft(Field::Clips), st.sort);
         let at = on.and_then(|o| st.clips.iter().position(|c| *c == o));
         st.selected = at.unwrap_or(st.selected.min(st.clips.len().saturating_sub(1)));
         self.dirty |= topic::LISTS;
     }
+    /// Win+V opens the list where the pointer is, not down at the bar.
+    pub fn clips_to_pointer(&mut self) {
+        if self.panel() != Some(&What::Clips) {
+            return;
+        }
+        let (x, y) = self.pointer();
+        let Some(at) = self.screen(util::monitor_at(x, y)).map(|s| s.point(x - s.m.x, y - s.m.y)) else { return };
+        self.st.clips_at = Some(at);
+        self.dirty |= topic::VIEW;
+    }
     pub fn open_clips(&mut self) {
         self.st.drafts.insert(Field::Clips, TextBox::default());
         self.st.now = util::local_now();
+        self.st.board = Board::Copied;
+        // Made at the start; once more if that came to nothing.
+        self.draw_emoji();
         self.sort_clips(Sort::All);
         self.set_field(Some(Field::Clips));
     }
+    /// Have the pictures of all emoji made off this thread, once.
+    pub fn draw_emoji(&mut self) {
+        if self.run.hands_off || self.st.stamps_coming || !self.st.stamps.is_empty() {
+            return;
+        }
+        // Sharp on the finest screen; the others make it smaller.
+        let scale = self.screens.iter().map(|s| s.scale).fold(1.0, f32::max);
+        // Those used lately come first.
+        let used = self.st.stash.used.iter().filter_map(|u| Board::Emoji.all().iter().find(|p| p.0 == u.as_str()));
+        let texts = used.chain(Board::Emoji.all()).map(|p| p.0).collect();
+        self.st.stamps_coming = true;
+        jobs::stamps(&self.link, texts, clips::EMOJI, clips::STAMP, scale);
+    }
     pub fn sort_clips(&mut self, s: Sort) {
         self.st.sort = s;
+        self.first_clip();
+    }
+    /// What was copied, or what can be put in without.
+    pub fn show_board(&mut self, b: Board) {
+        if self.st.board == b {
+            return;
+        }
+        self.st.board = b;
+        // What was searched for there says nothing here.
+        self.st.drafts.insert(Field::Clips, TextBox::default());
+        self.dirty |= topic::EDIT;
         self.first_clip();
     }
     /// Another list: begin at its top.
     pub fn first_clip(&mut self) {
         self.st.clips.clear();
         self.list_clips();
-        self.st.selected = self.st.newest();
+        self.st.selected = if self.st.board == Board::Copied { self.st.newest() } else { 0 };
         self.reveal = true;
         self.dirty |= topic::VIEW;
     }
@@ -169,8 +219,12 @@ impl App {
             return;
         }
         let Some((h, slot, Some(place @ Place::Body(_)))) = self.hover else { return };
-        let Some(Act::Paste(id)) = self.screens.iter().find(|s| s.input == h).and_then(|s| s.spot(slot, place)).map(|(s, _)| s.act.clone()) else { return };
-        if let Some(i) = self.st.clips.iter().position(|c| *c == id).filter(|i| *i != self.st.selected) {
+        let at = match self.screens.iter().find(|s| s.input == h).and_then(|s| s.spot(slot, place)).map(|(s, _)| s.act.clone()) {
+            Some(Act::Paste(id)) => self.st.clips.iter().position(|c| *c == id),
+            Some(Act::Pick(n)) => Some(n),
+            _ => None,
+        };
+        if let Some(i) = at.filter(|i| *i != self.st.selected) {
             self.st.selected = i;
             self.dirty |= topic::VIEW;
         }
@@ -179,6 +233,9 @@ impl App {
     pub fn clips_key(&mut self, k: VIRTUAL_KEY, ctrl: bool) -> bool {
         if self.panel() != Some(&What::Clips) || self.focus.is_some() || self.shown.menu.is_some() {
             return false;
+        }
+        if self.st.board != Board::Copied {
+            return self.picks_key(k, ctrl);
         }
         let (n, at) = (self.st.clips.len(), self.st.selected);
         let grid = self.st.sort == Sort::Pictures;
@@ -197,14 +254,18 @@ impl App {
             VK_HOME if ctrl => 0,
             VK_END if ctrl => last,
             VK_TAB if ctrl => {
-                let i = Sort::ALL.iter().position(|s| *s == self.st.sort).unwrap_or(0);
-                self.sort_clips(Sort::ALL[(i + 1) % Sort::ALL.len()]);
+                // Past the last part of the list come the other boards.
+                match Sort::ALL.iter().position(|s| *s == self.st.sort).and_then(|i| Sort::ALL.get(i + 1)) {
+                    Some(s) => self.sort_clips(*s),
+                    None => self.show_board(Board::Emoji),
+                }
                 return true;
             }
             _ => {
                 let Some(id) = on else { return false };
                 let text = self.st.drafts.get(&Field::Clips);
                 let act = match k {
+                    VK_RETURN if ctrl && win::held(VK_SHIFT) => Act::PastePlain(id),
                     VK_RETURN if ctrl => Act::StashCopy(id),
                     VK_RETURN => Act::Paste(id),
                     VK_P if ctrl => Act::StashPin(id),
@@ -223,16 +284,60 @@ impl App {
         true
     }
 
+    /// The keyboard among emoji and the like. Those used lately are a row of their own.
+    fn picks_key(&mut self, k: VIRTUAL_KEY, ctrl: bool) -> bool {
+        let (n, at, recent, cols) = (self.st.picks.len(), self.st.selected, self.st.picks_used, self.st.board.cols());
+        if k == VK_TAB && ctrl {
+            match Board::ALL.iter().position(|b| *b == self.st.board).and_then(|i| Board::ALL.get(i + 1)) {
+                Some(b) => self.show_board(*b),
+                None => {
+                    self.show_board(Board::Copied);
+                    self.sort_clips(Sort::All);
+                }
+            }
+            return true;
+        }
+        let top = usize::from(recent > 0);
+        let row = |i: usize| if i < recent { 0 } else { top + (i - recent) / cols };
+        let column = if at < recent { at } else { (at - recent) % cols };
+        let place = |r: usize| if r < top { column.min(recent - 1) } else { (recent + (r - top) * cols + column).min(n - 1) };
+        let last = n.saturating_sub(1);
+        let to = match k {
+            VK_UP | VK_DOWN | VK_LEFT | VK_RIGHT | VK_PRIOR | VK_NEXT if n == 0 => at,
+            VK_UP if row(at) > 0 => place(row(at) - 1),
+            VK_DOWN if row(at) < row(last) => place(row(at) + 1),
+            VK_UP | VK_DOWN => at,
+            VK_LEFT => at.saturating_sub(1),
+            VK_RIGHT => (at + 1).min(last),
+            VK_PRIOR => place(row(at).saturating_sub(clips::PAGE)),
+            VK_NEXT => place((row(at) + clips::PAGE).min(row(last))),
+            VK_HOME if ctrl => 0,
+            VK_END if ctrl => last,
+            VK_RETURN if at < n => {
+                self.act(if ctrl { Act::PickCopy(at) } else { Act::Pick(at) }, self.keyboard());
+                return true;
+            }
+            _ => return false,
+        };
+        self.st.selected = to;
+        self.reveal = true;
+        self.dirty |= topic::VIEW;
+        true
+    }
+
     // Using it.
 
     /// Put it on the clipboard, if it is still there.
-    fn put(&mut self, k: &StashKind) -> bool {
+    fn put(&mut self, k: &StashKind, rich: Option<Rich>) -> bool {
         // Automatic checks leave the user's clipboard alone.
         if self.run.hands_off {
             return true;
         }
         let clip = match k {
-            StashKind::Text(t) | StashKind::Code { code: t, .. } => Some(clipboard::Clip::Text(t.clone())),
+            StashKind::Text(t) | StashKind::Code { code: t, .. } => Some(match rich {
+                Some(r) => clipboard::Clip::Rich(t.clone(), r),
+                None => clipboard::Clip::Text(t.clone()),
+            }),
             StashKind::Files(f) => Some(f.iter().filter(|f| std::path::Path::new(f).exists()).cloned().collect::<Vec<_>>()).filter(|f| !f.is_empty()).map(clipboard::Clip::Files),
             StashKind::Image(p) => std::fs::read(p).ok().map(clipboard::Clip::Png),
         };
@@ -245,8 +350,8 @@ impl App {
         }
     }
     pub fn copy_item(&mut self, id: u64) {
-        let Some(k) = self.st.stash.get(id).map(|i| i.kind.clone()) else { return };
-        if self.put(&k) {
+        let Some((k, rich)) = self.st.stash.get(id).map(|i| (i.kind.clone(), i.rich.clone())) else { return };
+        if self.put(&k, rich) {
             self.keep(k);
             self.close(true);
             self.say(tr("Copied"), "");
@@ -254,30 +359,71 @@ impl App {
     }
     /// Copy it, go back to the window the user was in, and press Ctrl+V there.
     pub fn paste(&mut self, id: u64) {
-        let Some(k) = self.st.stash.get(id).map(|i| i.kind.clone()) else { return };
+        self.paste_as(id, true);
+    }
+    /// The words alone, without bold, colours and links.
+    pub fn paste_plain(&mut self, id: u64) {
+        self.paste_as(id, false);
+    }
+    fn paste_as(&mut self, id: u64, dressed: bool) {
+        let Some((k, rich)) = self.st.stash.get(id).map(|i| (i.kind.clone(), i.rich.clone().filter(|_| dressed))) else { return };
         let to = self.before();
-        // Windows does not pass keys on to a program that may do more than we may.
-        let blocked = to == 0 || !wins::exists(to) || wins::is_shell(wins::pid(util::hwnd(to))) || wins::elevated(wins::pid(util::hwnd(to))) && !wins::elevated(std::process::id());
-        if blocked || self.run.hands_off {
-            return self.copy_item(id);
+        if self.cannot_paste(to) {
+            if self.put(&k, rich) {
+                self.keep(k);
+                self.close(true);
+                self.say(tr("Copied"), "");
+            }
+            return;
         }
         // Moving up is for when nobody is looking any more.
         self.close(false);
         self.keep(k.clone());
-        self.pasting = Some(Pasting { what: Some(k), to, since: Instant::now(), there: None });
+        self.start_pasting(Some((k, rich)), None, to);
+    }
+    /// An emoji or the like: typed where the user was writing, or only copied.
+    pub fn pick(&mut self, n: usize, only_copy: bool) {
+        let Some(&(text, _)) = self.st.picks.get(n) else { return };
+        self.st.stash.use_pick(text);
+        self.unsaved.stash = true;
+        self.after(Tick::Save, 500);
+        let to = self.before();
+        if only_copy || self.cannot_paste(to) {
+            if self.put(&StashKind::Text(text.into()), None) {
+                self.close(true);
+                self.say(tr("Copied"), "");
+            }
+            return;
+        }
+        self.close(false);
+        self.start_pasting(None, Some(text), to);
+    }
+    /// Windows does not pass keys on to a program that may do more than we may.
+    fn cannot_paste(&self, to: isize) -> bool {
+        self.run.hands_off || to == 0 || !wins::exists(to) || wins::is_shell(wins::pid(util::hwnd(to))) || wins::elevated(wins::pid(util::hwnd(to))) && !wins::elevated(std::process::id())
+    }
+    fn start_pasting(&mut self, what: Option<(StashKind, Option<Rich>)>, typed: Option<&'static str>, to: isize) {
+        self.pasting = Some(Pasting { what, typed, called: false, to, since: Instant::now(), there: None });
         self.later(Tick::Paste, 0);
     }
     /// The next step on the way. It waits for the keys that chose it to be released: an Enter that is
     /// still down would repeat in the other window, and in a chat that sends the message.
     pub fn go_on_pasting(&mut self) {
         let Some(mut p) = self.pasting.take() else { return };
-        if let Some(k) = p.what.take() {
-            if !self.put(&k) {
-                return;
+        if !p.called {
+            if let Some((k, rich)) = p.what.take() {
+                if !self.put(&k, rich) {
+                    return;
+                }
             }
             wins::activate(p.to);
+            p.called = true;
         }
         if p.since.elapsed() > Duration::from_secs(3) || !wins::exists(p.to) {
+            // What was to be typed is not on the clipboard yet.
+            if p.typed.is_some_and(|t| !self.put(&StashKind::Text(t.into()), None)) {
+                return;
+            }
             return self.say(tr("Copied"), tr("Ctrl+V puts it where you want it"));
         }
         if wins::foreground() != p.to {
@@ -285,7 +431,11 @@ impl App {
         } else if !keys::busy() {
             // The window needs a moment to give the keyboard to the field that had it.
             if p.there.get_or_insert_with(Instant::now).elapsed() >= Duration::from_millis(30) {
-                return keys::paste();
+                let Some(t) = p.typed else { return keys::paste() };
+                if !keys::type_text(t) && self.put(&StashKind::Text(t.into()), None) {
+                    self.say(tr("Copied"), tr("Ctrl+V puts it where you want it"));
+                }
+                return;
             }
         }
         self.pasting = Some(p);

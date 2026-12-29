@@ -144,6 +144,9 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
                 i(if x.pinned { g::UNPIN } else { g::PIN }, if x.pinned { tr("Unpin") } else { tr("Keep") }, Act::StashPin(*id)),
                 None,
             ];
+            if x.rich.is_some() {
+                v.insert(1, i(g::TEXT, tr("Paste without formatting"), Act::PastePlain(*id)));
+            }
             match &x.kind {
                 StashKind::Files(f) => {
                     if let Some(f) = f.first() {

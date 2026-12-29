@@ -47,6 +47,23 @@ pub struct Picture {
     pub shot: bool,
 }
 
+/// How a copied text looked: what other programs take instead of the plain words.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Rich {
+    /// The `HTML Format` of the clipboard, header included.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub html: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rtf: Option<String>,
+}
+
+impl Rich {
+    fn weight(&self) -> u64 {
+        [&self.html, &self.rtf].into_iter().flatten().map(|t| t.len() as u64).sum()
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct StashItem {
     pub id: u64,
@@ -55,6 +72,8 @@ pub struct StashItem {
     pub kind: StashKind,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub picture: Option<Picture>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rich: Option<Rich>,
 }
 
 /// A part of the list.
@@ -187,6 +206,9 @@ pub struct Stash {
     #[serde(serialize_with = "lasting")]
     pub items: Vec<StashItem>,
     next: u64,
+    /// Emoji and the like, the one used last in front.
+    #[serde(default)]
+    pub used: Vec<String>,
 }
 
 /// Login codes are never written down, unless somebody pinned one.
@@ -201,6 +223,9 @@ impl Stash {
     /// How much all of them may take.
     const PICTURE_BYTES: u64 = 400_000_000;
     const TEXT_BYTES: u64 = 1_500_000;
+    /// How much the looks of all texts may take. The words stay when the looks are let go of.
+    const RICH_BYTES: u64 = 4_000_000;
+    const USED: usize = 60;
 
     /// The same thing copied again moves up. Returns image files that fell out.
     pub fn push(&mut self, kind: StashKind, at: i64, picture: Option<Picture>) -> Vec<String> {
@@ -208,7 +233,7 @@ impl Stash {
             Some(i) => self.items.remove(i),
             None => {
                 self.next += 1;
-                StashItem { id: self.next, at, pinned: false, kind, picture: None }
+                StashItem { id: self.next, at, pinned: false, kind, picture: None, rich: None }
             }
         };
         new.at = at;
@@ -218,6 +243,27 @@ impl Stash {
         let image = new.is_image();
         self.items.insert(0, new);
         self.trim(image)
+    }
+    /// How the text copied last looked, or nothing if it came without.
+    pub fn dress(&mut self, rich: Option<Rich>) {
+        let Some(first) = self.items.first_mut() else { return };
+        first.rich = rich.filter(|r| r.weight() > 0 && r.weight() <= Self::RICH_BYTES / 8);
+        let mut sum: u64 = self.items.iter().filter_map(|i| i.rich.as_ref()).map(Rich::weight).sum();
+        // The oldest go first, what is kept for good last of all.
+        for pinned in [false, true] {
+            for i in self.items.iter_mut().skip(1).rev().filter(|i| i.pinned == pinned) {
+                if sum <= Self::RICH_BYTES {
+                    return;
+                }
+                sum -= i.rich.take().map_or(0, |r| r.weight());
+            }
+        }
+    }
+    /// An emoji or the like was put in somewhere.
+    pub fn use_pick(&mut self, text: &str) {
+        self.used.retain(|u| u != text);
+        self.used.insert(0, text.into());
+        self.used.truncate(Self::USED);
     }
     /// Let go of the oldest ones of a kind while there are too many. The newest always stays.
     fn trim(&mut self, image: bool) -> Vec<String> {
@@ -348,6 +394,47 @@ mod tests {
         assert_eq!((s.items.len(), s.items[0].picture), (1, Some(SHOT)));
     }
     #[test]
+    fn keeps_how_a_text_looked() {
+        let look = |n: usize| Some(Rich { html: Some("x".repeat(n)), rtf: None });
+        let mut s = Stash::default();
+        s.push(text("a"), 1, None);
+        s.dress(look(10));
+        s.push(text("b"), 2, None);
+        // Moving up again, as pasting does, leaves the looks as they are.
+        s.push(text("a"), 3, None);
+        assert_eq!(s.items[0].rich, look(10));
+        // Copied anew without them, they are gone.
+        s.dress(None);
+        assert_eq!(s.items[0].rich, None);
+        s.dress(look(Stash::RICH_BYTES as usize));
+        assert_eq!(s.items[0].rich, None, "too large for one");
+        let big = Stash::RICH_BYTES as usize / 8;
+        for i in 0..10 {
+            s.push(text(&format!("{i}")), 4, None);
+            s.dress(look(big));
+            if i == 0 {
+                s.items[0].pinned = true;
+            }
+        }
+        let dressed: Vec<_> = s.items.iter().filter(|i| i.rich.is_some()).map(|i| i.line()).collect();
+        assert_eq!(dressed, ["9", "8", "7", "6", "5", "4", "3", "0"], "the oldest lose theirs, not the pinned one");
+        assert_eq!(s.items.len(), 12, "the words all stay");
+        let back: Stash = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
+        assert_eq!(back.items, s.items);
+    }
+    #[test]
+    fn remembers_what_was_picked() {
+        let mut s = Stash::default();
+        for p in ["a", "b", "a"] {
+            s.use_pick(p);
+        }
+        assert_eq!(s.used, ["a", "b"]);
+        (0..100).for_each(|i| s.use_pick(&i.to_string()));
+        assert_eq!(s.used.len(), Stash::USED);
+        s.clear();
+        assert_eq!(s.used.len(), Stash::USED, "clearing what was copied is another thing");
+    }
+    #[test]
     fn finds() {
         let mut s = Stash::default();
         s.push(text("Zażółć gęślą jaźń"), 1, None);
@@ -369,7 +456,7 @@ mod tests {
     }
     #[test]
     fn knows_what_it_is() {
-        let of = |k| StashItem { id: 1, at: 0, pinned: false, kind: k, picture: None };
+        let of = |k| StashItem { id: 1, at: 0, pinned: false, kind: k, picture: None, rich: None };
         assert_eq!(of(text(" https://a.example/x \n")).link(), Some("https://a.example/x"));
         assert_eq!(of(text("see https://a.example/x")).link(), None);
         assert!(of(text("#7aa2f7")).color().is_some() && of(text("#7aa2f")).color().is_none() && of(text("#general")).color().is_none());

@@ -333,6 +333,15 @@ pub fn paste() {
         SendInput(&[press(VK_CONTROL, false), press(VK_V, false), press(VK_V, true), press(VK_CONTROL, true)], size_of::<INPUT>() as i32);
     }
 }
+/// Write it where the caret is, without going through the clipboard. False if Windows did not take it.
+pub fn type_text(t: &str) -> bool {
+    let unit = |u: u16, up: bool| {
+        let flags = if up { KEYEVENTF_UNICODE | KEYEVENTF_KEYUP } else { KEYEVENTF_UNICODE };
+        INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wScan: u, dwFlags: flags, dwExtraInfo: OURS, ..Default::default() } } }
+    };
+    let all: Vec<INPUT> = t.encode_utf16().flat_map(|u| [unit(u, false), unit(u, true)]).collect();
+    unsafe { SendInput(&all, size_of::<INPUT>() as i32) as usize == all.len() }
+}
 /// Is something held down that would turn Ctrl+V into something else, or Enter, which would repeat?
 pub fn busy() -> bool {
     [VK_LWIN, VK_RWIN, VK_SHIFT, VK_CONTROL, VK_MENU, VK_RETURN, VK_V].iter().any(|k| unsafe { GetAsyncKeyState(k.0 as i32) } < 0)

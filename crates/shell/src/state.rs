@@ -7,6 +7,7 @@ use smooth_core::date::{minutes, Date};
 use smooth_core::edit::TextBox;
 use smooth_core::feeds::{Town, Weather};
 use smooth_core::ics::Event;
+use smooth_core::picks::{Board, Pick};
 use smooth_core::release::{Release, Version};
 use smooth_core::stash::{Sort, Stash};
 use smooth_core::store::{OwnEvent, ScreenTime, Todo};
@@ -199,6 +200,11 @@ pub enum Act {
     StashDelete(u64),
     StashClear,
     Sort(Sort),
+    PastePlain(u64),
+    Board(Board),
+    /// Type an emoji or the like, by its place in the list.
+    Pick(usize),
+    PickCopy(usize),
     /// Draw on a picture.
     Edit(String),
     TodoDone(usize),
@@ -441,6 +447,15 @@ pub struct State {
     /// What the list of copied things shows, and which part of them.
     pub clips: Vec<u64>,
     pub sort: Sort,
+    pub board: Board,
+    /// Where the pointer was at Win+V, in units of the interface: the list opens beside it.
+    pub clips_at: Option<(f32, f32)>,
+    /// What a board other than the copied one lists, and how many in front were used lately.
+    pub picks: Vec<Pick>,
+    pub picks_used: usize,
+    /// Emoji drawn ahead of time (`compose/stamps.rs`), and whether more of them are still to come.
+    pub stamps: HashMap<&'static str, Rc<Bitmap>>,
+    pub stamps_coming: bool,
     /// Which of them, in search, in that list and in the switcher.
     pub selected: usize,
     pub screen_day: i64,
@@ -523,6 +538,12 @@ impl State {
             results: vec![],
             clips: vec![],
             sort: Sort::All,
+            board: Board::Copied,
+            clips_at: None,
+            picks: vec![],
+            picks_used: 0,
+            stamps: Default::default(),
+            stamps_coming: false,
             selected: 0,
             screen_day: 0,
             wifi_ask: None,

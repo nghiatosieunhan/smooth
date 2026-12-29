@@ -6,7 +6,7 @@ use smooth_core::feeds::{self, Town, Weather};
 use smooth_core::i18n::tr;
 use smooth_core::ics::{self, Event};
 use smooth_core::removal::Remove;
-use smooth_core::stash::{is_shot, Picture, StashKind};
+use smooth_core::stash::{is_shot, Picture, Rich, StashKind};
 use smooth_core::usage::{self, Plan};
 use smooth_platform as os;
 use smooth_platform::image::Pixels;
@@ -20,9 +20,14 @@ use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{LPARAM, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
 
+/// Pictures of emoji and how many pixels wide each is.
+pub type Stamped = (u32, Vec<(&'static str, Vec<u8>)>);
+
 /// Everything that arrives from other threads.
 pub enum Msg {
     Key(os::keys::Key),
+    /// Some emoji drawn ahead of time, as squares of so many pixels; `None`: that was all.
+    Stamps(Option<Stamped>),
     Track(Option<os::media::Track>),
     Players(Vec<os::media::Player>),
     Levels([f32; os::audio::BANDS]),
@@ -126,6 +131,8 @@ impl Loader {
 pub struct Copied {
     pub kind: StashKind,
     pub picture: Option<Picture>,
+    /// How a text looked where it was copied.
+    pub rich: Option<Rich>,
     /// A small version of a screenshot, to show at once.
     pub small: Option<Pixels>,
 }
@@ -146,9 +153,10 @@ pub fn clips(link: &Link) -> Sender<()> {
             }
             // Asked first: the program may be gone once its picture has been read.
             let from = os::clipboard::owner_program().unwrap_or_default();
-            let plain = |kind| Some(Copied { kind, picture: None, small: None });
+            let plain = |kind| Some(Copied { kind, picture: None, rich: None, small: None });
             let c = os::clipboard::read_changed(0, &mut sequence).and_then(|c| match c {
                 os::clipboard::Clip::Text(t) => plain(StashKind::Text(t)),
+                os::clipboard::Clip::Rich(t, rich) => Some(Copied { kind: StashKind::Text(t), picture: None, rich: Some(rich), small: None }),
                 os::clipboard::Clip::Files(f) => plain(StashKind::Files(f)),
                 os::clipboard::Clip::Image(p) => keep_picture(&p, None, &from),
                 os::clipboard::Clip::Png(b) => keep_picture(&os::image::decode(&b, 0).ok()?, Some(&b), &from),
@@ -188,6 +196,7 @@ fn keep_picture(p: &Pixels, png: Option<&[u8]>, from: &str) -> Option<Copied> {
     };
     let k = (BIG as f32 / p.w.max(p.h) as f32).min(1.0);
     Some(Copied {
+        rich: None,
         picture: Some(Picture { w: p.w, h: p.h, bytes: path.metadata().map_or(0, |m| m.len()), shot }),
         small: shot.then(|| p.shrink((p.w as f32 * k) as u32, (p.h as f32 * k) as u32)),
         kind: StashKind::Image(path.to_string_lossy().into_owned()),
@@ -288,6 +297,15 @@ pub fn describe(link: &Link, exe: String) {
 pub fn recent(link: &Link) {
     let link = link.clone();
     thread("recent", move || link.send(Msg::Recent(os::apps::recent(6))));
+}
+pub fn stamps(link: &Link, texts: Vec<&'static str>, size: f32, cell: f32, scale: f32) {
+    let link = link.clone();
+    thread("emoji", move || {
+        let side = smooth_compose::stamps::side(cell, scale);
+        // Should it fail, the grid draws them itself.
+        let _ = smooth_compose::stamps::stamps(&texts, size, cell, scale, 56, |v| link.send(Msg::Stamps(Some((side, v)))));
+        link.send(Msg::Stamps(None));
+    });
 }
 pub fn wallpapers(link: &Link) {
     let link = link.clone();

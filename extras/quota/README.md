@@ -9,6 +9,9 @@
 - Trên thanh bar, giới hạn tuần là vòng bao ngoài vòng session.
 - Mỗi tài khoản một thẻ, có mũi tên đổi thứ tự.
 - Sự kiện tự thêm trong lịch có chuông nhắc (mặc định trước 10 phút và đúng giờ).
+- Bảng Win+V có thêm tab Emoji, Kaomoji và Ký hiệu; `Ctrl + Tab` chuyển lần lượt. Emoji được gõ thẳng vào ô đang viết, không đụng clipboard.
+- Chữ đã copy giữ được định dạng khi dán lại; muốn chữ thuần thì `Ctrl + Shift + Enter`.
+- `Win + V` mở bảng cạnh con trỏ chuột, không che dòng chuột đang đứng.
 
 ## Build
 
