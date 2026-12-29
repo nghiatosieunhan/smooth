@@ -165,6 +165,8 @@ pub struct App {
     pub dirty: u32,
     timers: Vec<(Tick, Instant)>,
     pub unsaved: Unsaved,
+    /// Up to when reminders of events have been given.
+    reminded: i64,
     lister: wins::Lister,
     walls: HashMap<isize, Rc<Bitmap>>,
     /// How full each limit was at the last look: account, limit, length.
@@ -288,6 +290,7 @@ impl App {
             dirty: topic::ALL,
             timers: vec![],
             unsaved: Unsaved::default(),
+            reminded: util::local_now(),
             lister: wins::Lister::default(),
             walls: HashMap::new(),
             used_up: HashMap::new(),
@@ -550,6 +553,7 @@ impl App {
                 self.dirty |= topic::CLOCK | topic::AGENDA;
                 self.power();
                 self.screen_time();
+                self.reminders();
                 self.after(Tick::Minute, (60 - self.st.now.rem_euclid(60)) as u64 * 1000 + 20);
             }
             Tick::Second => {
@@ -2100,6 +2104,34 @@ impl App {
         if let Some(t) = &self.st.timer {
             let t = KeptTimer { total: t.total, left: t.left().as_millis() as i64, at: util::now(), paused: t.paused.is_some(), focus: t.focus };
             let _ = store::save(&file("timer.json"), &t);
+        }
+    }
+
+    /// Tell about the events of one's own that are about to start, or start now.
+    fn reminders(&mut self) {
+        let (after, now) = (std::mem::replace(&mut self.reminded, self.st.now), self.st.now);
+        let due: Vec<(String, String)> = self
+            .st
+            .own
+            .iter()
+            .filter_map(|e| {
+                let left = e.reminder(after, now)?;
+                let what = if left == 0 { tr("Starting now").to_string() } else { tr("Starts in {} min").replace("{}", &left.to_string()) };
+                Some((e.title.clone(), format!("{what} · {}", self.st.clock(smooth_core::date::minutes(e.start)))))
+            })
+            .collect();
+        if due.is_empty() {
+            return;
+        }
+        unsafe {
+            let _ = windows::Win32::System::Diagnostics::Debug::MessageBeep(MB_ICONASTERISK);
+        }
+        // Together, so that one does not cover another.
+        let titles: Vec<&str> = due.iter().map(|d| d.0.as_str()).collect();
+        self.say(&titles.join(", "), &due[0].1);
+        // Longer than other notices: somebody may be away from the screen for a moment.
+        if let Some(t) = &mut self.st.toast {
+            t.until = Instant::now() + Duration::from_secs(60);
         }
     }
 

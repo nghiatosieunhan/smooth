@@ -415,6 +415,15 @@ fn calendar(ui: &mut Ui, mut a: Rect) {
         ui.text(&when, r.cut_left(62.0), 12.5, 600, c.dim);
         if let Some(k) = own {
             ui.icon_button(r.cut_right(32.0).center(26.0, 26.0), g::CLOSE, tr("Delete"), Act::EventDelete(*k));
+            if !all_day && !past {
+                let lead = st.own.get(*k).and_then(|e| e.remind);
+                let b = r.cut_right(50.0).inset(2.0, 5.0);
+                ui.p.icon(g::BELL, rect(b.x, b.y, 22.0, b.h), 13.0, if lead.is_some() { c.accent } else { c.faint });
+                if let Some(m) = lead {
+                    ui.text(&format!("{m}′"), rect(b.x + 24.0, b.y, b.w - 24.0, b.h), 11.5, 600, c.dim);
+                }
+                ui.spot(b, tr("Reminder"), 10.0, Act::Open(What::Menu(Menu::Remind(*k)))).detail = title.clone();
+            }
         }
         if i == 3 && list.len() > 4 {
             ui.right(&format!("+{}", list.len() - 4), r.cut_right(34.0).inset(6.0, 0.0), 12.0, 600, c.dim);

@@ -71,6 +71,8 @@ pub enum Menu {
     Stash(u64),
     /// A program that may have nothing but its icon in the notification area.
     Tray(Option<u32>, String),
+    /// When to be reminded of one's own event at this place in the list.
+    Remind(usize),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -235,6 +237,8 @@ pub enum Act {
     Copy(String),
     Town(Town),
     Set(Change),
+    /// The event at this place reminds so many minutes before, or not at all.
+    Remind(usize, Option<u16>),
     /// One place up (true) or down in the list of AI accounts.
     MoveAccount(String, bool),
     Autostart(bool),
@@ -715,7 +719,7 @@ mod tests {
     fn the_pill_shows_events_of_your_own() {
         let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None });
         let d = Date::new(2026, 12, 24);
-        let own = |title: &str, start| OwnEvent { title: title.into(), start };
+        let own = |title: &str, start| OwnEvent { title: title.into(), start, remind: None };
         st.now = d.at(14 * 60 + 30);
         st.own = vec![own("Later", d.at(16 * 60)), own("Dentist", d.at(15 * 60))];
         assert_eq!(st.pill(), Pill::Next(d.at(15 * 60), "Dentist".into()));

@@ -244,6 +244,12 @@ impl App {
                 self.st.month ^= true;
                 self.dirty |= topic::VIEW;
             }
+            Act::Remind(i, lead) => {
+                if let Some(e) = self.st.own.get_mut(i) {
+                    e.remind = lead;
+                }
+                self.events_changed();
+            }
             Act::EventDelete(i) => {
                 if i < self.st.own.len() {
                     self.st.own.remove(i);
@@ -561,7 +567,7 @@ impl App {
                         self.todos_changed();
                     }
                     (_, m) => {
-                        self.st.own.push(OwnEvent { title: e.title, start: day.at(m.unwrap_or(0)) });
+                        self.st.own.push(OwnEvent { title: e.title, start: day.at(m.unwrap_or(0)), remind: smooth_core::store::remind_soon() });
                         self.events_changed();
                         if f == Field::Todo {
                             self.st.day = day;

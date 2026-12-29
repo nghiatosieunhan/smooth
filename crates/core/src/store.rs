@@ -88,6 +88,32 @@ pub struct Todo {
 pub struct OwnEvent {
     pub title: String,
     pub start: i64,
+    /// Remind this many minutes before, and at the time. None: not at all.
+    #[serde(default = "remind_soon")]
+    pub remind: Option<u16>,
+}
+
+pub fn remind_soon() -> Option<u16> {
+    Some(10)
+}
+
+impl OwnEvent {
+    /// The minutes still to go, if a reminder of this event fell due after `after` and by `now`. An event without a
+    /// time has none, and one that started five minutes ago or more is no longer news.
+    pub fn reminder(&self, after: i64, now: i64) -> Option<i64> {
+        let lead = i64::from(self.remind?) * 60;
+        if crate::date::minutes(self.start) == 0 || now >= self.start + 300 {
+            return None;
+        }
+        let due = |at: i64| after < at && at <= now;
+        if due(self.start) {
+            Some(0)
+        } else if lead > 0 && now < self.start && due(self.start - lead) {
+            Some((self.start - now + 59) / 60)
+        } else {
+            None
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -125,6 +151,26 @@ pub fn forget(dir: &Path) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn an_event_reminds_before_and_at_its_time() {
+        let start = 20_000 * 86400 + 17 * 3600;
+        let mut e = super::OwnEvent { title: "a".into(), start, remind: Some(10) };
+        let tick = |e: &super::OwnEvent, at: i64| e.reminder(at - 60, at);
+        assert_eq!(tick(&e, start - 660), None);
+        assert_eq!(tick(&e, start - 600), Some(10));
+        assert_eq!(tick(&e, start - 540), None);
+        assert_eq!(tick(&e, start), Some(0));
+        assert_eq!(tick(&e, start + 60), None);
+        // Back from sleep: only what is still of use.
+        assert_eq!(e.reminder(start - 7200, start - 240), Some(4));
+        assert_eq!(e.reminder(start - 7200, start + 120), Some(0));
+        assert_eq!(e.reminder(start - 7200, start + 3600), None);
+        e.remind = Some(0);
+        assert_eq!(tick(&e, start - 600), None);
+        assert_eq!(tick(&e, start), Some(0));
+        e.remind = None;
+        assert_eq!(tick(&e, start), None);
+    }
     use super::*;
     #[test]
     fn a_timer_goes_on() {

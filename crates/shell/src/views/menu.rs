@@ -113,6 +113,13 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             v.extend(smooth_core::i18n::locales().iter().map(|l| line(l.code, l.name())));
             v
         }
+        Menu::Remind(k) => {
+            let Some(e) = st.own.get(*k) else { return vec![] };
+            let line = |lead: Option<u16>, label: String| i(if e.remind == lead { g::CHECK } else { NONE }, &label, Act::Remind(*k, lead));
+            let mut v = vec![line(None, tr("No reminder").to_string()), line(Some(0), tr("At the time").to_string())];
+            v.extend([5u16, 10, 15, 30, 60].map(|m| line(Some(m), tr("{} min before").replace("{}", &m.to_string()))));
+            v
+        }
         Menu::Power => vec![
             i(g::LOCK, tr("Lock"), Act::Session(Session::Lock)),
             i(g::MOON, tr("Sleep"), Act::Session(Session::Sleep)),
