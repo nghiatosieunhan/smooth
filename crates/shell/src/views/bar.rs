@@ -5,7 +5,7 @@ use smooth_compose::painter::Shared;
 use smooth_compose::Align;
 use smooth_core::agents::Phase;
 use smooth_core::color::{Color, Palette};
-use smooth_core::config::{Ai, Count, Detail, DiskShows, Island};
+use smooth_core::config::{Ai, Count, Detail, DiskShows, Island, Number};
 use smooth_core::date::{countdown, minutes, Date};
 use smooth_core::feeds::Sky;
 use smooth_core::i18n::{plural, span, tr, weekday_short};
@@ -392,7 +392,17 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 let shown = cfg.shown(v);
                 f.gap(if any { 12.0 } else { 0.0 });
                 any = true;
-                f.add(20.0, |ui, r| ui.p.ring(r.cx(), r.cy(), 8.5, 3.0, shown, load_color(&c, v), load_track(&c, v)));
+                // Outside: the week, when the number beside it is about something shorter.
+                match p.main(Number::Week, utc(st)).filter(|week| week.length > w.length) {
+                    Some(week) => {
+                        let far = week.used / 100.0;
+                        f.add(23.0, |ui, r| {
+                            ui.p.ring(r.cx(), r.cy(), 10.4, 2.2, cfg.shown(far), load_color(&c, far), load_track(&c, far));
+                            ui.p.ring(r.cx(), r.cy(), 6.2, 2.4, shown, load_color(&c, v), load_track(&c, v));
+                        });
+                    }
+                    None => f.add(20.0, |ui, r| ui.p.ring(r.cx(), r.cy(), 8.5, 3.0, shown, load_color(&c, v), load_track(&c, v))),
+                }
                 f.gap(7.0);
                 if cfg.detail == Detail::Names {
                     f.text(cfg.name(&p.id, &p.name), 12.5, 400, c.dim);
