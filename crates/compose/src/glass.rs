@@ -44,6 +44,8 @@ pub struct GlassStyle {
     pub backdrop: Backdrop,
     pub shadow: CompositionNineGridBrush,
     pub shadow_reach: f32,
+    /// A picture that stands in for live blur, and so gets the same lift of colour.
+    pub vivid: bool,
 }
 
 impl GlassStyle {
@@ -58,7 +60,7 @@ impl GlassStyle {
         let nine = gfx.compositor.CreateNineGridBrush()?;
         nine.SetInsets(inset)?;
         nine.SetSource(layer.brush())?;
-        Ok(GlassStyle { backdrop, shadow: nine, shadow_reach: reach })
+        Ok(GlassStyle { backdrop, shadow: nine, shadow_reach: reach, vivid: false })
     }
 }
 
@@ -220,24 +222,28 @@ impl Glass {
 
     pub fn style(&self, s: &GlassStyle, p: &Palette) -> Result<()> {
         let c = &self.gfx.compositor;
+        // Raw blur washes colours out; put some life back.
+        let lifted = |behind: &CompositionBrush| -> Result<CompositionBrush> {
+            let src = CompositionEffectSourceParameter::Create(h!("behind"))?;
+            let fx = Effect::saturation(src.cast::<IGraphicsEffectSource>()?, match (p.liquid, p.dark) {
+                (true, true) => 1.85,
+                (true, false) => 1.65,
+                (false, true) => 1.55,
+                (false, false) => 1.35,
+            });
+            let brush = c.CreateEffectFactory(&fx)?.CreateBrush()?;
+            brush.SetSourceParameter(h!("behind"), behind)?;
+            brush.cast()
+        };
         match &s.backdrop {
             Backdrop::Live => {
                 if let Ok(behind) = c.CreateHostBackdropBrush() {
-                    // Raw blur washes colours out; put some life back.
-                    let src = CompositionEffectSourceParameter::Create(h!("behind"))?;
-                    let fx = Effect::saturation(src.cast::<IGraphicsEffectSource>()?, match (p.liquid, p.dark) {
-                        (true, true) => 1.85,
-                        (true, false) => 1.65,
-                        (false, true) => 1.55,
-                        (false, false) => 1.35,
-                    });
-                    let brush = c.CreateEffectFactory(&fx)?.CreateBrush()?;
-                    brush.SetSourceParameter(h!("behind"), &behind)?;
-                    self.backdrop.SetBrush(&brush)?;
+                    self.backdrop.SetBrush(&lifted(&behind.cast()?)?)?;
                 } else {
                     self.backdrop.SetBrush(&c.CreateColorBrushWithColor(ui_color(p.solid))?)?;
                 }
             }
+            Backdrop::Wallpaper(b) if s.vivid => self.backdrop.SetBrush(&lifted(b)?)?,
             Backdrop::Wallpaper(b) => self.backdrop.SetBrush(b)?,
             Backdrop::Solid => self.backdrop.SetBrush(&c.CreateColorBrushWithColor(ui_color(p.solid))?)?,
         }

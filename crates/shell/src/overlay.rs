@@ -143,6 +143,8 @@ pub struct Overlay {
     touch: Touch,
     style: GlassStyle,
     wall: Option<Layer>,
+    /// What the islands are made of when it differs from the rest, with the picture it shows.
+    bar_style: Option<(GlassStyle, Layer)>,
     lens: Lens,
     thumbs: Thumbs,
     thumbs_at: Option<Instant>,
@@ -212,6 +214,7 @@ impl Overlay {
             touch,
             style: GlassStyle::new(gfx, Backdrop::Solid, scale, Self::shadow(st))?,
             wall: None,
+            bar_style: None,
             lens: Lens::new(gfx)?,
             thumbs: Thumbs::new(show),
             thumbs_at: None,
@@ -258,7 +261,8 @@ impl Overlay {
     }
 
     /// Glass made of a blurred picture of the wallpaper; `None` for live blur or a plain colour.
-    pub fn restyle(&mut self, st: &State, motion: Motion, solid: bool, wall: Option<&Rc<Bitmap>>) -> Result<()> {
+    /// `bar_wall`: the picture for the islands alone, while everything else blurs live.
+    pub fn restyle(&mut self, st: &State, motion: Motion, solid: bool, wall: Option<&Rc<Bitmap>>, bar_wall: Option<&Rc<Bitmap>>) -> Result<()> {
         let backdrop = match wall {
             _ if solid => Backdrop::Solid,
             Some(b) => {
@@ -272,8 +276,24 @@ impl Overlay {
             None => Backdrop::Live,
         };
         self.style = GlassStyle::new(&self.gfx, backdrop, self.scale, Self::shadow(st))?;
+        self.bar_style = match bar_wall.filter(|_| !solid && wall.is_none()) {
+            Some(b) => {
+                let l = self.gfx.layer()?;
+                l.paint(b.w as f32, b.h as f32, 1.0, |p| p.image(b, p.area(), 0.0, 1.0))?;
+                l.stretch()?;
+                let mut style = GlassStyle::new(&self.gfx, Backdrop::Wallpaper(l.brush().cast()?), self.scale, Self::shadow(st))?;
+                style.vivid = true;
+                Some((style, l))
+            }
+            None => None,
+        };
         let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
-        for s in self.bar.iter_mut().map(|b| &mut b.1).chain([&mut self.pop, &mut self.sheet, &mut self.menu, &mut self.tip, &mut self.cargo].into_iter().flatten()) {
+        let island = self.bar_style.as_ref().map_or(&self.style, |b| &b.0);
+        for (_, s) in &mut self.bar {
+            let style = if matches!(s.what, What::Island(_)) { island } else { &self.style };
+            s.redo(&cx, style)?;
+        }
+        for s in [&mut self.pop, &mut self.sheet, &mut self.menu, &mut self.tip, &mut self.cargo].into_iter().flatten() {
             s.redo(&cx, &self.style)?;
         }
         self.target = None;
@@ -364,7 +384,15 @@ impl Overlay {
                         None if r.w <= s.rect.w && r.h <= s.rect.h => motion.retreat(),
                         _ => motion.panel(),
                     };
+                    let was_island = matches!(s.what, What::Island(_));
                     s.update(&cx, &what, *r, dirty, spring)?;
+                    // An island that grows into a panel has to show what is behind it, and give
+                    // that up again when it closes.
+                    if let Some((island, _)) = &self.bar_style {
+                        if was_island != matches!(what, What::Island(_)) {
+                            s.dress(&cx, if was_island { &self.style } else { island })?;
+                        }
+                    }
                     if opens || held {
                         s.glass.lift(0.0, motion.feedback())?;
                         // Panels lie above the other islands.
@@ -379,7 +407,8 @@ impl Overlay {
                     self.bar.push((*i, s));
                 }
                 None => {
-                    let s = Surface::new(&cx, &self.style, size, &what, *r, edge)?;
+                    let island = self.bar_style.as_ref().filter(|_| matches!(what, What::Island(_)));
+                    let s = Surface::new(&cx, island.map_or(&self.style, |b| &b.0), size, &what, *r, edge)?;
                     let c = Carrier::new(&self.gfx, &s.glass)?;
                     self.bars.Children()?.InsertAtTop(&c.visual)?;
                     if first || !self.side.shows(*i) {

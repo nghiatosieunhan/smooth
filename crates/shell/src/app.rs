@@ -1224,17 +1224,28 @@ impl App {
     fn wallpaper_glass(&self) -> bool {
         self.st.cfg.look.glass == Glass::Wallpaper || (self.st.cfg.look.glass == Glass::Live && !util::win11())
     }
+    /// Live glass under islands that keep their strip of the screen: only the wallpaper is ever
+    /// behind them, and taking it from the picture keeps an open panel from changing their colour.
+    fn pinned_glass(&self) -> bool {
+        self.st.cfg.look.glass == Glass::Live && util::win11() && self.reserves()
+    }
+    fn reserves(&self) -> bool {
+        let c = &self.st.cfg;
+        c.bar.reserve_space && c.bar.hide == Hide::Never && c.general.replace_taskbar && !self.run.trial
+    }
     pub fn restyle(&mut self) {
         let solid = self.solid();
         let use_wall = self.wallpaper_glass();
+        let pinned = self.pinned_glass();
         for s in &mut self.screens {
             let wall = self.walls.get(&s.m.id).filter(|_| use_wall);
-            let _ = s.restyle(&self.st, self.motion, solid, wall);
+            let bar_wall = self.walls.get(&s.m.id).filter(|_| pinned);
+            let _ = s.restyle(&self.st, self.motion, solid, wall, bar_wall);
         }
         self.dirty = topic::ALL;
     }
     pub fn wallpaper(&self) {
-        let v = if self.wallpaper_glass() { self.screens.iter().map(|s| (s.m.id, s.m.x, s.m.y, s.m.w, s.m.h)).collect() } else { vec![] };
+        let v = if self.wallpaper_glass() || self.pinned_glass() { self.screens.iter().map(|s| (s.m.id, s.m.x, s.m.y, s.m.w, s.m.h)).collect() } else { vec![] };
         let main = self.screens.first().map_or((0, 0), |s| (s.m.x + s.m.w / 2, s.m.y + s.m.h / 2));
         jobs::wallpaper(&self.link, main, v);
     }
@@ -1363,9 +1374,8 @@ impl App {
     }
     /// Keep maximised windows off the bar, or keep an eye on whether they reach it.
     fn reserve(&mut self) {
-        let c = &self.st.cfg;
-        wins::FOLLOW.store(c.bar.hide == Hide::Covered, Relaxed);
-        let on = c.bar.reserve_space && c.bar.hide == Hide::Never && c.general.replace_taskbar && !self.run.trial;
+        wins::FOLLOW.store(self.st.cfg.bar.hide == Hide::Covered, Relaxed);
+        let on = self.reserves();
         for s in &mut self.screens {
             s.reserve(&self.st, on);
         }
@@ -2199,6 +2209,9 @@ impl App {
         if g(&was) != g(&now) {
             self.take_over();
             self.look_around();
+            // Whether the islands may be made of the wallpaper depends on the strip being theirs.
+            self.wallpaper();
+            self.after(Tick::Restyle, 25);
         }
         if !now.alerts.shots || !now.feeds.clipboard {
             self.drop_shot();

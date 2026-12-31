@@ -912,6 +912,11 @@ impl Surface {
         self.rect = r;
         self.glass.move_to(self.shape(cx, r), spring)
     }
+    /// Make the same glass of something else.
+    pub fn dress(&self, cx: &Cx, style: &GlassStyle) -> Result<()> {
+        self.glass.style(style, &cx.st.pal)?;
+        self.glass.tint(tint_of(cx, &self.what))
+    }
     /// Colours or sizes changed: start over, without a transition.
     pub fn redo(&mut self, cx: &Cx, style: &GlassStyle) -> Result<()> {
         self.glass.style(style, &cx.st.pal)?;
