@@ -139,6 +139,9 @@ pub struct Palette {
     pub on_accent: Color,
     /// Glass tint, top and bottom.
     pub tint: (Color, Color),
+    /// The tint of glass that carries text. Liquid glass never gets so clear there that a window
+    /// behind could swallow the words; the slider still moves it.
+    pub panel: (Color, Color),
     /// The opaque fallback when Windows' transparency effects are off.
     pub solid: Color,
     pub rim: Color,
@@ -171,6 +174,7 @@ impl Palette {
                 accent,
                 on_accent,
                 tint,
+                panel: if liquid { (base.alpha(0.62 + strength * 0.32), deep.alpha(0.66 + strength * 0.3)) } else { tint },
                 solid: Color::from_hsl(h, 0.10, 0.09),
                 rim: Color::WHITE.alpha(if liquid { 0.42 } else { 0.16 }),
                 good: rgb(0x4ade80),
@@ -206,6 +210,7 @@ impl Palette {
                 accent,
                 on_accent: Color::WHITE,
                 tint,
+                panel: if liquid { (base.alpha(0.52 + strength * 0.4), base.mix(Color::from_hsl(h, 0.25, 0.92), 0.5).alpha(0.56 + strength * 0.38)) } else { tint },
                 solid: Color::from_hsl(h, 0.16, 0.95),
                 rim: Color::WHITE.alpha(if liquid { 0.92 } else { 0.7 }),
                 good: rgb(0x16a34a),
@@ -243,6 +248,15 @@ mod tests {
         assert!(!(20.0..=330.0).contains(&h), "{h}");
         assert_eq!(accent(&img(0x404040, 100)), None);
         assert_eq!(accent(&[]), None);
+    }
+    #[test]
+    fn words_on_a_panel_survive_the_worst_behind_it() {
+        for dark in [true, false] {
+            let p = Palette::new(dark, rgb(0x4ade80), 0.05, true);
+            let behind = if dark { Color::WHITE } else { Color::BLACK };
+            let glass = behind.mix(Color { a: 1.0, ..p.panel.0 }, p.panel.0.a);
+            assert!(p.text.contrast(glass) > 4.5, "dark {dark}: {}", p.text.contrast(glass));
+        }
     }
     #[test]
     fn text_is_readable_on_every_accent() {

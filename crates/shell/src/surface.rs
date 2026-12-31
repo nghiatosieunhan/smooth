@@ -75,6 +75,15 @@ fn slide(cx: &Cx, list: &[(Rect, f32)], have: &mut Vec<Frame>, host: &ContainerV
     Ok(())
 }
 
+/// The bar is as clear as asked for; what carries text keeps enough body to be read.
+fn tint_of(cx: &Cx, w: &What) -> (Color, Color) {
+    if matches!(w, What::Island(_)) {
+        cx.st.pal.tint
+    } else {
+        cx.st.pal.panel
+    }
+}
+
 /// The scrolled part. It is painted in strips, and only the ones near the view exist.
 struct Body {
     clip: ContainerVisual,
@@ -833,6 +842,7 @@ impl Surface {
             glass.over()?;
         }
         glass.style(style, &cx.st.pal)?;
+        glass.tint(tint_of(cx, what))?;
         glass.set_anchor(anchor.0, anchor.1)?;
         let mut s = Surface { what: what.clone(), key: views::key(cx.st, what), swapped: false, page: Page::new(cx, &glass)?, glass, old: vec![], rect: r };
         s.glass.move_to(s.shape(cx, r), None)?;
@@ -858,6 +868,10 @@ impl Surface {
             change = views::Change::Page;
         }
         self.what = what.clone();
+        // An island that opens into a panel, or closes again.
+        if other {
+            self.glass.tint(tint_of(cx, what))?;
+        }
         let sized = (px(r, cx.scale).w, px(r, cx.scale).h) != (self.page.size.w, self.page.size.h);
         if change == views::Change::Content {
             // The chrome is painted again where it stands; only the list cross-fades.
@@ -901,6 +915,7 @@ impl Surface {
     /// Colours or sizes changed: start over, without a transition.
     pub fn redo(&mut self, cx: &Cx, style: &GlassStyle) -> Result<()> {
         self.glass.style(style, &cx.st.pal)?;
+        self.glass.tint(tint_of(cx, &self.what))?;
         for (p, _) in self.old.drain(..) {
             p.remove(&self.glass);
         }

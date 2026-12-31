@@ -405,12 +405,12 @@ fn agent(title: &str, phase: Phase) -> Agent {
     Agent { id: title.into(), title: title.into(), project: "Notes".into(), run: String::new(), phase }
 }
 
-fn glass(p: &mut Painter, st: &State, r: Rect, radius: f32) {
+fn glass(p: &mut Painter, st: &State, r: Rect, radius: f32, tint: (Color, Color)) {
     for i in (1..=14).rev() {
         let g = i as f32 * 1.6;
         p.fill(rect(r.x - g, r.y - g + 5.0, r.w + 2.0 * g, r.h + 2.0 * g), radius + g, Color::BLACK.alpha(if st.pal.dark { 0.018 } else { 0.007 }));
     }
-    p.fill_gradient(r, radius, &[(0.0, st.pal.tint.0), (1.0, st.pal.tint.1)], false);
+    p.fill_gradient(r, radius, &[(0.0, tint.0), (1.0, tint.1)], false);
     if !st.pal.liquid {
         return p.stroke(r, radius, 1.0, st.pal.rim);
     }
@@ -487,13 +487,13 @@ fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u
                 for (i, r) in all {
                     let r = r.offset(0.0, h - ctx.h);
                     let what = What::Island(i);
-                    glass(p, st, r, views::radius(&what, r.h, st.pal.liquid));
+                    glass(p, st, r, views::radius(&what, r.h, st.pal.liquid), st.pal.tint);
                     view(p, st, ctx, &what, r);
                 }
             }
             Some(x) => {
                 let r = rect(40.0, 40.0, w - 80.0, h - 80.0);
-                glass(p, st, r, views::radius(x, r.h, st.pal.liquid));
+                glass(p, st, r, views::radius(x, r.h, st.pal.liquid), if matches!(x, What::Island(_)) { st.pal.tint } else { st.pal.panel });
                 view(p, st, ctx, x, r);
             }
         }
