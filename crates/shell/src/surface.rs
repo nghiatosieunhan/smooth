@@ -102,7 +102,9 @@ struct Body {
     ring: Option<Frame>,
     focus: Option<Frame>,
     caret: Option<Caret>,
-    thumb: SpriteVisual,
+    thumb: Frame,
+    /// The pointer is on the mark or holds it: it stays, and is wider.
+    lit: bool,
     area: Rect,
     total: f32,
     scroll: f32,
@@ -124,12 +126,13 @@ impl Body {
         scroller.Children()?.InsertAtBottom(&under)?;
         let hover = Frame::new(cx.gfx, (a.w, total * k), 0.0, cx.st.pal.glow)?;
         scroller.Children()?.InsertAtTop(&hover.visual)?;
-        let thumb = c.CreateSpriteVisual()?;
-        thumb.SetBrush(&c.CreateColorBrushWithColor(smooth_compose::glass::ui_color(cx.st.pal.faint))?)?;
-        thumb.SetOpacity(0.0)?;
-        clip.Children()?.InsertAtTop(&thumb)?;
+        let thumb = Frame::new(cx.gfx, (a.w, a.h), 0.0, cx.st.pal.faint)?;
+        // A frame shows itself the first time it is placed; the mark waits until it is wanted.
+        thumb.go(rect(0.0, 0.0, 1.0, 1.0), 0.0, None, Duration::ZERO)?;
+        fade(&thumb.visual, None, 0.0, Duration::ZERO, Duration::ZERO)?;
+        clip.Children()?.InsertAtTop(&thumb.visual)?;
         host.Children()?.InsertAtTop(&clip)?;
-        Ok(Body { clip, scroller, strips: BTreeMap::new(), hover, under, pills: vec![], ring: None, focus: None, caret: None, thumb, area, total, scroll: 0.0, out: Out::default() })
+        Ok(Body { clip, scroller, strips: BTreeMap::new(), hover, under, pills: vec![], ring: None, focus: None, caret: None, thumb, lit: false, area, total, scroll: 0.0, out: Out::default() })
     }
     fn paint(&mut self, cx: &Cx, w: &What, again: bool) -> Result<()> {
         let k = cx.scale;
@@ -225,10 +228,23 @@ impl Body {
     }
     /// Put the mark on the right edge where the scrolling has got to.
     fn mark(&self, k: f32, spring: Option<Spring>) -> Result<()> {
-        let h = (self.area.h * self.area.h / self.total.max(1.0)).max(24.0);
+        let h = self.mark_height();
         let y = (self.area.h - h) * self.scroll / self.limit().max(1.0);
-        self.thumb.SetSize(Vector2 { X: (3.0 * k).round(), Y: h * k })?;
-        glide(&self.thumb, ((self.area.w - 4.0) * k).round(), y * k, spring)
+        let w = if self.lit { 6.0 } else { 3.0 };
+        let r = px(rect(self.area.w - w - 2.0, y, w, h), k);
+        self.thumb.go(r, r.w / 2.0, spring, Duration::ZERO)
+    }
+    fn mark_height(&self) -> f32 {
+        (self.area.h * self.area.h / self.total.max(1.0)).max(24.0).min(self.area.h)
+    }
+    /// Keep the mark there for the pointer to take, or let it fade again.
+    fn light(&mut self, cx: &Cx, on: bool) -> Result<()> {
+        if std::mem::replace(&mut self.lit, on) == on {
+            return Ok(());
+        }
+        // It swells and thins rather than jumping.
+        self.mark(cx.scale, cx.motion.feedback())?;
+        fade(&self.thumb.visual, None, if on { 1.0 } else { 0.0 }, cx.motion.content_in(), Duration::ZERO)
     }
     fn go(&mut self, cx: &Cx, w: &What, to: f32, spring: Option<Spring>) -> Result<()> {
         let to = to.clamp(0.0, self.limit());
@@ -240,12 +256,15 @@ impl Body {
         glide(&self.scroller, 0.0, -(to * cx.scale).round(), spring)?;
         // Show for a moment where we are.
         self.mark(cx.scale, spring)?;
+        if self.lit {
+            return Ok(());
+        }
         let a = cx.gfx.compositor.CreateScalarKeyFrameAnimation()?;
         for (t, v) in [(0.1, 1.0), (0.6, 1.0), (1.0, 0.0)] {
             a.InsertKeyFrame(t, v)?;
         }
         a.SetDuration(smooth_compose::glass::span(Duration::from_millis(900)))?;
-        self.thumb.StartAnimation(h!("Opacity"), &a)
+        self.thumb.visual.StartAnimation(h!("Opacity"), &a)
     }
     /// Begin where the page before this one had got to.
     fn resume(&mut self, cx: &Cx, w: &What, at: f32) -> Result<()> {
@@ -288,6 +307,7 @@ pub struct Page {
     pills: Vec<Frame>,
     size: Rect,
     body: Option<Body>,
+    bar_lit: bool,
     hover: Option<Frame>,
     ring: Option<Frame>,
     focus: Option<Frame>,
@@ -321,6 +341,7 @@ impl Page {
             pills: vec![],
             size: Rect::default(),
             body: None,
+            bar_lit: false,
             hover: None,
             ring: None,
             focus: None,
@@ -391,6 +412,9 @@ impl Page {
                     }
                     // It must be in its place before it is seen for the first time.
                     b.mark(k, None)?;
+                    if self.bar_lit {
+                        b.light(cx, true)?;
+                    }
                     self.body = Some(b);
                 }
                 self.body.as_mut().unwrap().paint(cx, w, true)?;
@@ -671,11 +695,38 @@ impl Page {
 
     /// What is at a point of the page. Later spots lie on top of earlier ones.
     pub fn hit(&self, x: f32, y: f32) -> Option<Place> {
+        if self.bar_at(x, y) {
+            return None;
+        }
         if let Some(b) = self.body.as_ref().filter(|b| b.area.contains(x, y)) {
             let (bx, by) = (x - b.area.x, y - b.area.y + b.scroll);
             return b.out.spots.iter().rposition(|s| s.r.contains(bx, by)).map(Place::Body);
         }
         self.out.spots.iter().rposition(|s| s.r.contains(x, y)).map(Place::Chrome)
+    }
+    /// Whether a point is where the scroll bar can be taken.
+    pub fn bar_at(&self, x: f32, y: f32) -> bool {
+        self.body.as_ref().is_some_and(|b| b.limit() > 0.0 && x >= b.area.right() - 10.0 && x < b.area.right() + 6.0 && y >= b.area.y && y < b.area.bottom())
+    }
+    pub fn light_bar(&mut self, cx: &Cx, on: bool) -> Result<()> {
+        self.bar_lit = on;
+        self.body.as_mut().map_or(Ok(()), |b| b.light(cx, on))
+    }
+    /// How far below the top of the mark it is taken at `y`. Beside the mark, its middle comes there.
+    pub fn take_bar(&self, y: f32) -> Option<f32> {
+        let b = self.body.as_ref()?;
+        let h = b.mark_height();
+        let at = y - b.area.y - (b.area.h - h) * b.scroll / b.limit().max(1.0);
+        Some(if (0.0..h).contains(&at) { at } else { h / 2.0 })
+    }
+    pub fn drag_bar(&mut self, cx: &Cx, w: &What, y: f32, grip: f32) -> Result<()> {
+        let Some(b) = &mut self.body else { return Ok(()) };
+        let room = b.area.h - b.mark_height();
+        if room <= 0.0 {
+            return Ok(());
+        }
+        let to = (y - b.area.y - grip) / room * b.limit();
+        b.go(cx, w, to, None)
     }
     pub fn spot(&self, p: Place) -> Option<&Spot> {
         match p {

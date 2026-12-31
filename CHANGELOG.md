@@ -10,6 +10,7 @@ those who use Smooth: what they will notice, in plain words.
 - Paired Bluetooth headphones and speakers can be connected and disconnected from quick settings.
 - Liquid Glass: rounder, clearer glass that moves, with stronger text. It can be switched off in Settings → Appearance, where its transparency is set, and the bar can have its own while a window is maximised.
 - Every island's panel now grows out of it, as Start does.
+- The scroll bar of a long panel can be taken with the pointer and dragged.
 
 ## 0.6.0
 

@@ -185,6 +185,8 @@ pub struct App {
     /// Parts of a wheel step not used yet.
     pub turned: i32,
     pub grab: crate::input::Grab,
+    /// The scroll bar the pointer is on: the screen's input window and the surface.
+    pub lit_bar: Option<(isize, crate::overlay::Slot)>,
     pub focus_tray: bool,
     pub focus: Option<(isize, Slot, Place)>,
     /// What the place with the focus is called.
@@ -303,6 +305,7 @@ impl App {
             key_used: false,
             turned: 0,
             grab: crate::input::Grab::None,
+            lit_bar: None,
             focus_tray: false,
             focus: None,
             focus_name: String::new(),

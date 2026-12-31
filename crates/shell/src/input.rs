@@ -41,6 +41,8 @@ pub enum Grab {
     Island(Island),
     /// A window hanging on the pointer by its picture.
     Window,
+    /// The scroll bar, held so far below the top of its mark.
+    Scroll(Slot, f32),
 }
 
 /// Pointer travel that turns a click into a drag.
@@ -177,6 +179,28 @@ impl App {
                 self.drag_island(n, i, x);
             }
             Grab::Window => {}
+            Grab::Scroll(slot, grip) => {
+                let (slot, grip) = (*slot, *grip);
+                self.drag_bar(n, slot, y, grip);
+            }
+        }
+    }
+
+    fn drag_bar(&mut self, n: usize, slot: Slot, y: f32, grip: f32) {
+        let _ = self.screens[n].with(&self.st, self.motion, slot, |cx, s| {
+            let what = s.what.clone();
+            s.page.drag_bar(cx, &what, y - s.rect.y, grip)
+        });
+    }
+    /// The scroll bar shows while the pointer is on it.
+    fn light_bar(&mut self, at: Option<(isize, Slot)>) {
+        if self.lit_bar == at {
+            return;
+        }
+        for (bar, on) in [(std::mem::replace(&mut self.lit_bar, at), false), (at, true)] {
+            if let Some((n, slot)) = bar.and_then(|(w, s)| Some((self.index(w)?, s))) {
+                let _ = self.screens[n].with(&self.st, self.motion, slot, |cx, s| s.page.light_bar(cx, on));
+            }
         }
     }
 
@@ -226,6 +250,11 @@ impl App {
         let win = self.screens[n].input;
         let hit = at.and_then(|(x, y)| self.screens[n].hit(&self.st, x, y)).filter(|(s, _)| self.shown.menu.is_none() || *s == Slot::Menu).map(|(s, p)| (win, s, p));
         self.pointer = at.map(|(x, y)| (win, x, y));
+        let bar = hit.zip(at).and_then(|((w, slot, _), (x, y))| {
+            let s = self.screens[n].surface(slot)?;
+            s.page.bar_at(x - s.rect.x, y - s.rect.y).then_some((w, slot))
+        });
+        self.light_bar(bar);
         let over_apps = matches!(hit, Some((_, Slot::Bar(Island::Apps), _)));
         if hit == self.hover {
             if let (true, Some((x, _))) = (over_apps, at) {
@@ -354,6 +383,12 @@ impl App {
             return;
         }
         let Some((slot, place)) = hit else { return };
+        let grip = self.screens[n].surface(slot).filter(|s| button == Button::Left && s.page.bar_at(x - s.rect.x, y - s.rect.y)).and_then(|s| s.page.take_bar(y - s.rect.y));
+        if let Some(grip) = grip {
+            win::capture(Some(h));
+            self.grab = Grab::Scroll(slot, grip);
+            return self.drag_bar(n, slot, y, grip);
+        }
         let Some((spot, r)) = place.and_then(|p| self.screens[n].spot(slot, p)).map(|(s, r)| (s.clone(), r)) else {
             // On an empty part of the bar the right button still means the bar's menu.
             if self.is_island(n, slot) && button == Button::Right {
@@ -511,7 +546,7 @@ impl App {
                 self.shown.cargo = None;
                 self.dirty |= topic::VIEW;
             }
-            Grab::Text(..) => {}
+            Grab::Text(..) | Grab::Scroll(..) => {}
         }
     }
 
