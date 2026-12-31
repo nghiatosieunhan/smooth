@@ -169,8 +169,10 @@ pub struct General {
 pub struct Look {
     pub theme: Theme,
     pub glass: Glass,
-    /// 0.3 (clear) – 0.95 (nearly solid).
+    /// 0.05 (almost clear) – 0.95 (nearly solid). Without liquid glass it goes no lower than 0.3.
     pub tint: f32,
+    /// Rounder, clearer glass that moves; off is the plain glass.
+    pub liquid: bool,
     /// `#rrggbb`; empty follows the wallpaper.
     pub accent: String,
     pub font: String,
@@ -330,6 +332,7 @@ impl Default for Look {
             theme: Theme::Auto,
             glass: Glass::Live,
             tint: 0.62,
+            liquid: true,
             accent: String::new(),
             font: String::new(),
             style: MotionStyle::Springy,
@@ -472,7 +475,7 @@ impl Config {
                 self.bar.order.insert(at.min(self.bar.order.len()), must);
             }
         }
-        self.look.tint = if self.look.tint.is_finite() { self.look.tint.clamp(0.3, 0.95) } else { 0.62 };
+        self.look.tint = if self.look.tint.is_finite() { self.look.tint.clamp(0.05, 0.95) } else { 0.62 };
         self.bar.icon_size = if self.bar.icon_size.is_finite() { self.bar.icon_size.clamp(Bar::ICON_SIZE_MIN, Bar::ICON_SIZE_MAX).round() } else { 26.0 };
         if !matches!(self.look.accent.as_str(), "" | "windows") && Color::parse(&self.look.accent).is_none() {
             self.look.accent.clear();

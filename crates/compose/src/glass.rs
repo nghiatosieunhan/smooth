@@ -105,6 +105,7 @@ pub struct Glass {
     values: RefCell<[Animated; 5]>,
     visible: Cell<bool>,
     pressed: Cell<bool>,
+    liquid: Cell<bool>,
     lifted: Cell<f32>,
     fade_until: Cell<Option<Instant>>,
     /// Blurs what other glass of the same window shows underneath.
@@ -193,6 +194,7 @@ impl Glass {
             values: RefCell::new([Animated::new(0.0); 5]),
             visible: Cell::new(false),
             pressed: Cell::new(false),
+            liquid: Cell::new(true),
             lifted: Cell::new(0.0),
             fade_until: Cell::new(None),
             frost: RefCell::new(None),
@@ -223,7 +225,12 @@ impl Glass {
                 if let Ok(behind) = c.CreateHostBackdropBrush() {
                     // Raw blur washes colours out; put some life back.
                     let src = CompositionEffectSourceParameter::Create(h!("behind"))?;
-                    let fx = Effect::saturation(src.cast::<IGraphicsEffectSource>()?, if p.dark { 1.85 } else { 1.65 });
+                    let fx = Effect::saturation(src.cast::<IGraphicsEffectSource>()?, match (p.liquid, p.dark) {
+                        (true, true) => 1.85,
+                        (true, false) => 1.65,
+                        (false, true) => 1.55,
+                        (false, false) => 1.35,
+                    });
                     let brush = c.CreateEffectFactory(&fx)?.CreateBrush()?;
                     brush.SetSourceParameter(h!("behind"), &behind)?;
                     self.backdrop.SetBrush(&brush)?;
@@ -262,17 +269,20 @@ impl Glass {
         tint.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(1.0, ui_color(p.tint.1))?)?;
         self.tint.SetBrush(&tint)?;
 
-        // Lit from the top left, with the light coming out again at the bottom right.
+        self.liquid.set(p.liquid);
+        // Liquid glass is lit from the top left, with the light coming out again at the bottom right;
+        // the plain one only from above, and has no glow inside.
+        let stops: &[(f32, f32)] = if p.liquid { &RIM } else { &[(0.0, 1.0), (1.0, 0.3)] };
         let edge = |strength: f32| -> Result<CompositionLinearGradientBrush> {
             let b = c.CreateLinearGradientBrush()?;
             b.SetStartPoint(Vector2 { X: 0.0, Y: 0.0 })?;
-            b.SetEndPoint(Vector2 { X: 0.35, Y: 1.0 })?;
-            for (at, part) in RIM {
+            b.SetEndPoint(Vector2 { X: if p.liquid { 0.35 } else { 0.0 }, Y: 1.0 })?;
+            for &(at, part) in stops {
                 b.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(at, ui_color(p.rim.alpha(p.rim.a * part * strength)))?)?;
             }
             Ok(b)
         };
-        for (i, strength) in [(0, 0.16), (1, 1.0)] {
+        for (i, strength) in [(0, if p.liquid { 0.16 } else { 0.0 }), (1, 1.0)] {
             self.rim.Shapes()?.GetAt(i)?.cast::<CompositionSpriteShape>()?.SetStrokeBrush(&edge(strength)?)?;
         }
 
@@ -370,7 +380,11 @@ impl Glass {
         }
         let r = self.target().rect;
         self.root.SetCenterPoint(Vector3 { X: r.cx(), Y: r.cy(), Z: 0.0 })?;
-        scale(&self.root, None, if down { 1.05 } else { 1.0 }, on, Duration::ZERO)
+        scale(&self.root, None, match (down, self.liquid.get()) {
+            (false, _) => 1.0,
+            (true, true) => 1.05,
+            (true, false) => 0.955,
+        }, on, Duration::ZERO)
     }
     /// Rise towards the pointer by `dy` pixels; 0 to lie down again.
     pub fn lift(&self, dy: f32, on: Option<Spring>) -> Result<()> {

@@ -144,7 +144,7 @@ impl Body {
             l.paint(self.area.w, h, k, |p| {
                 p.inner(rect(0.0, -y, self.area.w, self.total), |p| {
                     let mut ui = Ui::new(p, cx.st, cx.ctx);
-                    ui.glides = true;
+                    ui.glides = cx.st.pal.liquid;
                     views::body(&mut ui, w);
                     *out = ui.out;
                 })
@@ -351,7 +351,7 @@ impl Page {
         let mut out = Out::default();
         self.chrome.paint(at.w, at.h, k, |p| {
             let mut ui = Ui::new(p, cx.st, cx.ctx);
-                    ui.glides = true;
+                    ui.glides = cx.st.pal.liquid;
             views::draw(&mut ui, w);
             out = ui.out;
         })?;
@@ -633,7 +633,7 @@ impl Page {
         let time = cx.motion.bloom();
         let Some(((x, y), (r, q))) = at.zip(self.spot(p).and_then(|s| Some((s.r, s.glow?)))).filter(|_| !time.is_zero()) else { return Ok(()) };
         let c = cx.st.pal.glow;
-        let light = c.alpha((c.a * 4.5).min(0.65));
+        let light = c.alpha(if cx.st.pal.liquid { (c.a * 4.5).min(0.65) } else { (c.a * 3.2).min(0.5) });
         // Above what is painted, below what moves.
         let (host, above, x, y): (_, Visual, _, _) = match (p, &self.body) {
             (Place::Body(_), Some(b)) => (b.scroller.clone(), b.hover.visual.cast()?, x - b.area.x, y - b.area.y + b.scroll),
@@ -841,13 +841,13 @@ impl Surface {
     }
     /// Come out of the point that asked for it, like a drop: it starts small there and flows into its shape.
     pub fn bud(&self, cx: &Cx, at: (f32, f32)) -> Result<()> {
-        let Some(spring) = cx.motion.panel() else { return Ok(()) };
+        let Some(spring) = cx.motion.panel().filter(|_| cx.st.pal.liquid) else { return Ok(()) };
         let (to, d) = (self.glass.target(), (36.0 * cx.scale).round());
         self.glass.move_to(Shape { rect: rect(at.0 - d / 2.0, at.1 - d / 2.0, d, d), radius: d / 2.0 }, None)?;
         self.glass.move_to(to, Some(spring))
     }
     fn shape(&self, cx: &Cx, r: Rect) -> Shape {
-        Shape { rect: px(r, cx.scale), radius: views::radius(&self.what, r.h) * cx.scale }
+        Shape { rect: px(r, cx.scale), radius: views::radius(&self.what, r.h, cx.st.pal.liquid) * cx.scale }
     }
     /// Show `what` at `r`. Paints only when `dirty` touches what is shown.
     pub fn update(&mut self, cx: &Cx, what: &What, r: Rect, dirty: u32, spring: Option<Spring>) -> Result<()> {

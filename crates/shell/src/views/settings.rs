@@ -251,9 +251,16 @@ fn rows(l: &mut List, p: Page) {
                 tr("Live blurs what is behind; wallpaper costs less"),
                 picks!(cfg.look.glass, look.glass; tr("Live") => Glass::Live, tr("Wallpaper") => Glass::Wallpaper, tr("Solid") => Glass::Solid),
             );
-            if let Some(q) = l.row(tr("Tint"), tr("How strongly the glass is coloured"), 230.0) {
+            l.toggle(tr("Liquid Glass"), tr("Rounder, clearer glass that moves"), cfg.look.liquid, |c| c.look.liquid ^= true);
+            // One number behind both: liquid glass shows it from the clear end.
+            let (title, sub, value) = if cfg.look.liquid {
+                (tr("Transparency"), tr("How much shows through"), (0.95 - cfg.look.tint) / 0.9)
+            } else {
+                (tr("Tint"), tr("How strongly the glass is coloured"), (cfg.look.tint - 0.3) / 0.65)
+            };
+            if let Some(q) = l.row(title, sub, 230.0) {
                 let r = rect(q.right() - 220.0, q.cy() - 15.0, 220.0, 30.0);
-                l.ui.slider(r, (cfg.look.tint - 0.3) / 0.65, None, tr("Tint"), Slide::Tint);
+                l.ui.slider(r, value, None, title, Slide::Tint);
             }
             accent(l);
             l.field(tr("Typeface"), tr("Name of an installed font; empty for the system one"), Field::Font, "Segoe UI");

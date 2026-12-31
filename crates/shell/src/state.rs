@@ -475,7 +475,7 @@ impl State {
         let accent = smooth_core::color::rgb(0x7aa2f7);
         let now = os::util::local_now();
         State {
-            pal: Palette::new(true, accent, cfg.look.tint),
+            pal: Palette::new(true, accent, cfg.look.tint, cfg.look.liquid),
             cfg,
             look,
             accent,

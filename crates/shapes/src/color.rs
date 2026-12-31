@@ -121,6 +121,8 @@ pub fn readable(mut out: Color) -> Color {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Palette {
     pub dark: bool,
+    /// Liquid glass: thinner, with a lit rim.
+    pub liquid: bool,
     pub text: Color,
     pub dim: Color,
     pub faint: Color,
@@ -146,20 +148,21 @@ pub struct Palette {
 }
 
 impl Palette {
-    pub fn new(dark: bool, accent: Color, strength: f32) -> Self {
+    pub fn new(dark: bool, accent: Color, strength: f32, liquid: bool) -> Self {
         let (h, _, _) = accent.hsl();
-        let strength = strength.clamp(0.3, 0.95);
+        let strength = strength.clamp(if liquid { 0.05 } else { 0.3 }, 0.95);
         let on_accent = if accent.contrast(rgb(0x101014)) >= accent.contrast(Color::WHITE) { rgb(0x101014) } else { Color::WHITE };
         if dark {
-            // Close to neutral and thin: the colour of the glass comes from what is behind it.
-            let base = Color::from_hsl(h, 0.08, 0.11);
-            let deep = Color::from_hsl(h, 0.10, 0.07);
+            // Liquid glass is close to neutral and thin: its colour comes from what is behind it.
+            let (base, deep) = if liquid { (Color::from_hsl(h, 0.08, 0.11), Color::from_hsl(h, 0.10, 0.07)) } else { (Color::from_hsl(h, 0.16, 0.075), Color::from_hsl(h, 0.20, 0.055)) };
+            let tint = if liquid { (base.alpha(strength * 0.65), deep.alpha(strength * 0.8)) } else { (base.alpha(strength), deep.alpha((strength + 0.08).min(0.97))) };
             Self {
                 dark,
+                liquid,
                 text: rgb(0xf6f6f8),
                 dim: Color::WHITE.alpha(0.66),
                 faint: Color::WHITE.alpha(0.42),
-                card: Color::WHITE.alpha(0.08),
+                card: Color::WHITE.alpha(if liquid { 0.08 } else { 0.065 }),
                 track: Color::WHITE.alpha(0.12),
                 well: Color::WHITE.alpha(0.065),
                 raised: Color::WHITE.alpha(0.17),
@@ -167,27 +170,34 @@ impl Palette {
                 line: Color::WHITE.alpha(0.09),
                 accent,
                 on_accent,
-                tint: (base.alpha(strength * 0.54), deep.alpha(strength * 0.68)),
+                tint,
                 solid: Color::from_hsl(h, 0.10, 0.09),
-                rim: Color::WHITE.alpha(0.42),
+                rim: Color::WHITE.alpha(if liquid { 0.42 } else { 0.16 }),
                 good: rgb(0x4ade80),
                 warn: rgb(0xfbbf24),
                 bad: rgb(0xf87171),
             }
         } else {
             // White glass needs more body than black, or a dark wallpaper makes it look dirty.
-            let strength = 1.0 - (1.0 - strength) * 0.62;
-            let base = Color::from_hsl(h, 0.20, 0.98);
+            // Liquid glass takes the strength as it is, so that it can go nearly clear.
+            let strength = if liquid { strength } else { 1.0 - (1.0 - strength) * 0.62 };
+            let base = if liquid { Color::from_hsl(h, 0.20, 0.98) } else { Color::from_hsl(h, 0.30, 0.97) };
+            let tint = if liquid {
+                (base.alpha(strength * 0.6), base.mix(Color::from_hsl(h, 0.25, 0.92), 0.5).alpha(strength * 0.72))
+            } else {
+                (base.alpha(strength), base.mix(Color::from_hsl(h, 0.35, 0.9), 0.6).alpha((strength + 0.06).min(0.97)))
+            };
             let mut accent = accent;
             while accent.contrast(Color::WHITE) < 4.5 {
                 accent = accent.mix(Color::BLACK, 0.06);
             }
             Self {
                 dark,
+                liquid,
                 text: rgb(0x16161a),
                 dim: Color::BLACK.alpha(0.62),
                 faint: Color::BLACK.alpha(0.44),
-                card: Color::WHITE.alpha(0.32),
+                card: Color::WHITE.alpha(if liquid { (0.14 + strength * 0.5).min(0.42) } else { 0.46 }),
                 track: Color::BLACK.alpha(0.08),
                 well: Color::BLACK.alpha(0.055),
                 raised: Color::WHITE.alpha(0.88),
@@ -195,9 +205,9 @@ impl Palette {
                 line: Color::BLACK.alpha(0.08),
                 accent,
                 on_accent: Color::WHITE,
-                tint: (base.alpha(strength * 0.48), base.mix(Color::from_hsl(h, 0.25, 0.92), 0.5).alpha(strength * 0.58)),
+                tint,
                 solid: Color::from_hsl(h, 0.16, 0.95),
-                rim: Color::WHITE.alpha(0.92),
+                rim: Color::WHITE.alpha(if liquid { 0.92 } else { 0.7 }),
                 good: rgb(0x16a34a),
                 warn: rgb(0xb45309),
                 bad: rgb(0xdc2626),
@@ -238,7 +248,7 @@ mod tests {
     fn text_is_readable_on_every_accent() {
         for h in (0..360).step_by(15) {
             for dark in [true, false] {
-                let p = Palette::new(dark, vivid(Color::from_hsl(h as f32, 0.9, 0.4)), 0.7);
+                let p = Palette::new(dark, vivid(Color::from_hsl(h as f32, 0.9, 0.4)), 0.7, h % 2 == 0);
                 assert!(p.text.contrast(p.solid) > 7.0);
                 assert!(p.on_accent.contrast(p.accent) > 3.0, "hue {h} dark {dark}: {}", p.on_accent.contrast(p.accent));
             }
