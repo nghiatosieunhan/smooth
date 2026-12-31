@@ -49,7 +49,8 @@ pub fn grows_from(st: &State, w: &What) -> Option<Island> {
     if st.cfg.bar.floating_panels || *w == What::Clips && st.clips_at.is_some() {
         None
     } else {
-        panel_owner(w)
+        // An island that is not on the bar has nothing to grow.
+        panel_owner(w).filter(|i| matches!(w, What::Home | What::Start | What::Code | What::Clips | What::Shot | What::Update | What::Quick(_)) || st.cfg.bar.order.contains(i))
     }
 }
 
@@ -57,7 +58,9 @@ pub fn grows_from(st: &State, w: &What) -> Option<Island> {
 pub fn panel_owner(w: &What) -> Option<Island> {
     match w {
         What::Home | What::Start | What::Code | What::Clips | What::Shot | What::Update => Some(Island::Pill),
-        What::Quick(_) => Some(Island::Status),
+        What::Quick(_) | What::Weather => Some(Island::Status),
+        // The list of further apps hangs from its button: growing it would take the taskbar away.
+        What::Widget(i) if *i != Island::Apps => Some(*i),
         _ => None,
     }
 }
@@ -342,6 +345,8 @@ impl Overlay {
         let (panel, menu, tip) = (mine(&shown.panel), mine(&shown.menu), mine(&shown.picker).or_else(|| mine(&shown.tip)));
         let grown = panel.as_ref().and_then(|p| Some((grows_from(st, &p.what)?, views::size(st, &sh, self.ctx, &p.what))));
         let mut places = layout::islands(st, &sh, &mut self.ctx, grown);
+        // Dropped for lack of room: then the panel floats like the others.
+        let grown = grown.filter(|g| places.iter().any(|p| p.0 == g.0));
         // Adding a pin changes the width of the whole bar. Keep the switches under the pointer.
         if matches!(panel.as_ref().map(|p| &p.what), Some(What::Quick(Quick::Tray))) {
             let old = self.surface(Slot::Bar(Island::Status)).filter(|s| s.what == What::Quick(Quick::Tray));
@@ -1033,7 +1038,11 @@ mod tests {
                 assert_eq!(grows_from(&st, &what), (!floating).then_some(Island::Pill));
             }
             assert_eq!(grows_from(&st, &What::Quick(Quick::Main)), (!floating).then_some(Island::Status));
+            st.cfg.bar.order.retain(|i| *i != Island::Github);
             assert_eq!(grows_from(&st, &What::Widget(Island::Github)), None);
+            st.cfg.bar.order.push(Island::Github);
+            assert_eq!(grows_from(&st, &What::Widget(Island::Github)), (!floating).then_some(Island::Github));
+            assert_eq!(grows_from(&st, &What::Widget(Island::Apps)), None);
         }
         // Win+V opens beside the pointer, so the pill stays as it is.
         st.clips_at = Some((100.0, 100.0));
