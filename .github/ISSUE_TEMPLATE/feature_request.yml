@@ -1,0 +1,21 @@
+name: Feature request
+description: Suggest something this fork of Smooth should do
+title: "Feature: "
+labels: [enhancement]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What do you want to do?
+      description: The situation or problem, in your own words.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: How should it work?
+      description: What you would see and click. A screenshot or sketch helps.
+  - type: textarea
+    id: now
+    attributes:
+      label: What do you do today instead?
