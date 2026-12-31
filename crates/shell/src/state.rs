@@ -134,6 +134,8 @@ impl Field {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Slide {
+    /// The bar's transparency under a maximised window.
+    FullTint,
     Volume,
     Brightness(isize),
     App(String),

@@ -26,6 +26,8 @@ pub struct Cx<'a> {
     pub ctx: Ctx,
     pub scale: f32,
     pub lens: &'a Lens,
+    /// A window is maximised on this screen.
+    pub full: bool,
 }
 
 const TILE: f32 = 480.0;
@@ -78,7 +80,11 @@ fn slide(cx: &Cx, list: &[(Rect, f32)], have: &mut Vec<Frame>, host: &ContainerV
 /// The bar is as clear as asked for; what carries text keeps enough body to be read.
 fn tint_of(cx: &Cx, w: &What) -> (Color, Color) {
     if matches!(w, What::Island(_)) {
-        cx.st.pal.tint
+        if cx.full {
+            cx.st.pal.full
+        } else {
+            cx.st.pal.tint
+        }
     } else {
         cx.st.pal.panel
     }
@@ -915,6 +921,10 @@ impl Surface {
     /// Make the same glass of something else.
     pub fn dress(&self, cx: &Cx, style: &GlassStyle) -> Result<()> {
         self.glass.style(style, &cx.st.pal)?;
+        self.glass.tint(tint_of(cx, &self.what))
+    }
+    /// The colour alone has changed.
+    pub fn retint(&self, cx: &Cx) -> Result<()> {
         self.glass.tint(tint_of(cx, &self.what))
     }
     /// Colours or sizes changed: start over, without a transition.

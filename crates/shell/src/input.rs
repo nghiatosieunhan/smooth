@@ -549,6 +549,7 @@ impl App {
                     self.dirty |= topic::MEDIA;
                 }
             }
+            Slide::FullTint => self.set(|c| c.look.full_tint = Some(0.95 - 0.9 * v)),
             Slide::Tint => self.set(|c| c.look.tint = if c.look.liquid { 0.95 - 0.9 * v } else { 0.3 + 0.65 * v }),
             Slide::IconSize => self.set(|c| c.bar.icon_size = (Bar::ICON_SIZE_MIN + (Bar::ICON_SIZE_MAX - Bar::ICON_SIZE_MIN) * v).round()),
         }

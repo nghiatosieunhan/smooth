@@ -142,6 +142,8 @@ pub struct Palette {
     /// The tint of glass that carries text. Liquid glass never gets so clear there that a window
     /// behind could swallow the words; the slider still moves it.
     pub panel: (Color, Color),
+    /// The bar's tint while a window is maximised above it.
+    pub full: (Color, Color),
     /// The opaque fallback when Windows' transparency effects are off.
     pub solid: Color,
     pub rim: Color,
@@ -174,6 +176,7 @@ impl Palette {
                 accent,
                 on_accent,
                 tint,
+                full: tint,
                 panel: if liquid { (base.alpha(0.62 + strength * 0.32), deep.alpha(0.66 + strength * 0.3)) } else { tint },
                 solid: Color::from_hsl(h, 0.10, 0.09),
                 rim: Color::WHITE.alpha(if liquid { 0.42 } else { 0.16 }),
@@ -210,6 +213,7 @@ impl Palette {
                 accent,
                 on_accent: Color::WHITE,
                 tint,
+                full: tint,
                 panel: if liquid { (base.alpha(0.52 + strength * 0.4), base.mix(Color::from_hsl(h, 0.25, 0.92), 0.5).alpha(0.56 + strength * 0.38)) } else { tint },
                 solid: Color::from_hsl(h, 0.16, 0.95),
                 rim: Color::WHITE.alpha(if liquid { 0.92 } else { 0.7 }),

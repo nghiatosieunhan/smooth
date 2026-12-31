@@ -262,6 +262,13 @@ fn rows(l: &mut List, p: Page) {
                 let r = rect(q.right() - 220.0, q.cy() - 15.0, 220.0, 30.0);
                 l.ui.slider(r, value, None, title, Slide::Tint);
             }
+            if cfg.look.liquid {
+                let (title, sub) = (tr("Bar under a full window"), tr("Transparency while an app is maximised"));
+                if let Some(q) = l.row(title, sub, 230.0) {
+                    let r = rect(q.right() - 220.0, q.cy() - 15.0, 220.0, 30.0);
+                    l.ui.slider(r, (0.95 - cfg.look.full_tint.unwrap_or(cfg.look.tint)) / 0.9, None, title, Slide::FullTint);
+                }
+            }
             accent(l);
             l.field(tr("Typeface"), tr("Name of an installed font; empty for the system one"), Field::Font, "Segoe UI");
             l.section(tr("Motion"));

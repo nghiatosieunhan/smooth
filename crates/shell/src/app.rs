@@ -1216,6 +1216,15 @@ impl App {
             reduced: !sys.animations,
         };
         self.st.pal = Palette::new(dark, accent, cfg.look.tint, cfg.look.liquid);
+        if let Some(t) = cfg.look.full_tint.filter(|_| cfg.look.liquid) {
+            self.st.pal.full = Palette::new(dark, accent, t, true).tint;
+        }
+        self.follow();
+    }
+    /// Hear of windows that move only while something depends on where they are.
+    fn follow(&self) {
+        let c = &self.st.cfg;
+        wins::FOLLOW.store(c.bar.hide == Hide::Covered || c.look.liquid && c.look.full_tint.is_some(), Relaxed);
     }
     /// Without transparency in Windows there is nothing to blur.
     fn solid(&self) -> bool {
@@ -1374,7 +1383,7 @@ impl App {
     }
     /// Keep maximised windows off the bar, or keep an eye on whether they reach it.
     fn reserve(&mut self) {
-        wins::FOLLOW.store(self.st.cfg.bar.hide == Hide::Covered, Relaxed);
+        self.follow();
         let on = self.reserves();
         for s in &mut self.screens {
             s.reserve(&self.st, on);
@@ -1520,6 +1529,10 @@ impl App {
             }
         }
         self.covered = covered;
+        for s in &mut self.screens {
+            let full = self.st.wins.iter().any(|w| w.monitor == s.m.id && !w.minimized && wins::maximized(w.hwnd));
+            let _ = s.fill(&self.st, self.motion, full);
+        }
         // The settings stay open next to other windows, but not on top of a video.
         if self.shown.panel.as_ref().is_some_and(|p| matches!(p.what, What::Settings(_)) && wins::fullscreen(front) == Some(p.monitor)) {
             self.close(false);

@@ -171,6 +171,9 @@ pub struct Look {
     pub glass: Glass,
     /// 0.05 (almost clear) – 0.95 (nearly solid). Without liquid glass it goes no lower than 0.3.
     pub tint: f32,
+    /// The bar's own tint while a window is maximised above it; `None` leaves it as `tint`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub full_tint: Option<f32>,
     /// Rounder, clearer glass that moves; off is the plain glass.
     pub liquid: bool,
     /// `#rrggbb`; empty follows the wallpaper.
@@ -332,6 +335,7 @@ impl Default for Look {
             theme: Theme::Auto,
             glass: Glass::Live,
             tint: 0.62,
+            full_tint: None,
             liquid: true,
             accent: String::new(),
             font: String::new(),
@@ -476,6 +480,7 @@ impl Config {
             }
         }
         self.look.tint = if self.look.tint.is_finite() { self.look.tint.clamp(0.05, 0.95) } else { 0.62 };
+        self.look.full_tint = self.look.full_tint.filter(|t| t.is_finite()).map(|t| t.clamp(0.05, 0.95));
         self.bar.icon_size = if self.bar.icon_size.is_finite() { self.bar.icon_size.clamp(Bar::ICON_SIZE_MIN, Bar::ICON_SIZE_MAX).round() } else { 26.0 };
         if !matches!(self.look.accent.as_str(), "" | "windows") && Color::parse(&self.look.accent).is_none() {
             self.look.accent.clear();
