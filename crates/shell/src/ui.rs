@@ -163,6 +163,8 @@ pub struct Out {
     pub caret: Option<Rect>,
     /// The selection frame; it glides between places.
     pub ring: Option<(Rect, f32)>,
+    /// The chosen item of each segmented control; on screen it slides from the old one to the new.
+    pub pills: Vec<(Rect, f32)>,
     pub sprites: Vec<Sprite>,
     pub wave: Option<(Rect, Color)>,
     pub thumbs: Vec<(isize, Rect)>,
@@ -178,6 +180,8 @@ pub struct Ui<'a, 'p> {
     pub c: Palette,
     pub out: Out,
     pub ctx: Ctx,
+    /// What moves is left to the compositor; a still picture paints it itself.
+    pub glides: bool,
 }
 
 /// What depends on the screen the view is on.
@@ -199,7 +203,7 @@ pub enum Kind {
 
 impl<'a, 'p> Ui<'a, 'p> {
     pub fn new(p: &'a mut Painter<'p>, st: &'a State, ctx: Ctx) -> Self {
-        Ui { p, st, c: st.pal, out: Out::default(), ctx }
+        Ui { p, st, c: st.pal, out: Out::default(), ctx, glides: false }
     }
     pub fn style(size: f32, weight: u16, color: Color, align: Align) -> TextStyle {
         TextStyle { size, weight, align, color, wrap: false }
@@ -295,7 +299,9 @@ impl<'a, 'p> Ui<'a, 'p> {
         self.p.fill(r, 12.0, self.c.well);
         let cells = r.inset(3.0, 3.0).columns(items.len(), 3.0);
         for ((label, on, act), cell) in items.iter().zip(cells) {
-            if *on {
+            if *on && self.glides {
+                self.out.pills.push((cell, 9.5));
+            } else if *on {
                 self.p.fill(cell, 9.5, self.c.raised);
             }
             self.center(label, cell.inset(4.0, 0.0), 12.5, if *on { 600 } else { 400 }, if *on { self.c.text } else { self.c.dim });

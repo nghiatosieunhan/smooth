@@ -444,6 +444,10 @@ impl Overlay {
                     };
                     let time = if p.what == What::Switcher { motion.popover().mul_f32(0.6) } else { motion.popover() };
                     s.glass.pop_in((at.0 * self.scale, at.1 * self.scale), time)?;
+                    // Menus and what hangs from the bar flow out of the click; the rest only fades in.
+                    if anchor != (0.5, 0.5) && !matches!(p.what, What::Tip(_)) {
+                        s.bud(&cx, (at.0 * self.scale, at.1 * self.scale))?;
+                    }
                     *slot = Some(s);
                 }
                 (Some(_), None) => {

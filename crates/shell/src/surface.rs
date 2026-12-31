@@ -55,12 +55,35 @@ pub enum Place {
     Body(usize),
 }
 
+/// Move the pills to where they belong now; each glides there from where it was.
+fn slide(cx: &Cx, list: &[(Rect, f32)], have: &mut Vec<Frame>, host: &ContainerVisual) -> Result<()> {
+    let kids = host.Children()?;
+    while have.len() > list.len() {
+        if let Some(f) = have.pop() {
+            kids.Remove(&f.visual)?;
+        }
+    }
+    for (i, &(r, q)) in list.iter().enumerate() {
+        if have.len() == i {
+            // Large enough for any page, so that it never has to be made again.
+            let f = Frame::new(cx.gfx, (8192.0, 8192.0), 0.0, cx.st.pal.raised)?;
+            kids.InsertAtTop(&f.visual)?;
+            have.push(f);
+        }
+        have[i].go(px(r, cx.scale), q * cx.scale, cx.motion.follow(), Duration::ZERO)?;
+    }
+    Ok(())
+}
+
 /// The scrolled part. It is painted in strips, and only the ones near the view exist.
 struct Body {
     clip: ContainerVisual,
     scroller: ContainerVisual,
     strips: BTreeMap<i32, Layer>,
     hover: Frame,
+    /// Lies under the strips and holds the sliding pills.
+    under: ContainerVisual,
+    pills: Vec<Frame>,
     ring: Option<Frame>,
     focus: Option<Frame>,
     caret: Option<Caret>,
@@ -82,6 +105,8 @@ impl Body {
         clip.SetClip(&c.CreateInsetClip()?)?;
         let scroller = c.CreateContainerVisual()?;
         clip.Children()?.InsertAtTop(&scroller)?;
+        let under = c.CreateContainerVisual()?;
+        scroller.Children()?.InsertAtBottom(&under)?;
         let hover = Frame::new(cx.gfx, (a.w, total * k), 0.0, cx.st.pal.glow)?;
         scroller.Children()?.InsertAtTop(&hover.visual)?;
         let thumb = c.CreateSpriteVisual()?;
@@ -89,7 +114,7 @@ impl Body {
         thumb.SetOpacity(0.0)?;
         clip.Children()?.InsertAtTop(&thumb)?;
         host.Children()?.InsertAtTop(&clip)?;
-        Ok(Body { clip, scroller, strips: BTreeMap::new(), hover, ring: None, focus: None, caret: None, thumb, area, total, scroll: 0.0, out: Out::default() })
+        Ok(Body { clip, scroller, strips: BTreeMap::new(), hover, under, pills: vec![], ring: None, focus: None, caret: None, thumb, area, total, scroll: 0.0, out: Out::default() })
     }
     fn paint(&mut self, cx: &Cx, w: &What, again: bool) -> Result<()> {
         let k = cx.scale;
@@ -119,6 +144,7 @@ impl Body {
             l.paint(self.area.w, h, k, |p| {
                 p.inner(rect(0.0, -y, self.area.w, self.total), |p| {
                     let mut ui = Ui::new(p, cx.st, cx.ctx);
+                    ui.glides = true;
                     views::body(&mut ui, w);
                     *out = ui.out;
                 })
@@ -129,9 +155,10 @@ impl Body {
                 if self.limit() > 0.0 {
                     soft_edges(cx.gfx, l, &self.scroller.cast()?, top, self.area.h * k, self.total * k, 26.0 * k)?;
                 }
-                kids.InsertAtBottom(&l.visual)?;
+                kids.InsertAbove(&l.visual, &self.under)?;
             }
         }
+        slide(cx, &self.out.pills, &mut self.pills, &self.under)?;
         match self.out.ring {
             Some((r, q)) => {
                 if self.ring.is_none() {
@@ -241,6 +268,9 @@ pub struct Page {
     root: ContainerVisual,
     above: ContainerVisual,
     chrome: Layer,
+    /// Lies under what is painted and holds the sliding pills.
+    under: ContainerVisual,
+    pills: Vec<Frame>,
     size: Rect,
     body: Option<Body>,
     hover: Option<Frame>,
@@ -264,12 +294,16 @@ impl Page {
         let (root, above) = (c.CreateContainerVisual()?, c.CreateContainerVisual()?);
         let chrome = cx.gfx.layer()?;
         root.Children()?.InsertAtTop(&chrome.visual)?;
+        let under = c.CreateContainerVisual()?;
+        root.Children()?.InsertAtBottom(&under)?;
         glass.content.Children()?.InsertAtTop(&root)?;
         glass.above.Children()?.InsertAtTop(&above)?;
         Ok(Page {
             root,
             above,
             chrome,
+            under,
+            pills: vec![],
             size: Rect::default(),
             body: None,
             hover: None,
@@ -317,6 +351,7 @@ impl Page {
         let mut out = Out::default();
         self.chrome.paint(at.w, at.h, k, |p| {
             let mut ui = Ui::new(p, cx.st, cx.ctx);
+                    ui.glides = true;
             views::draw(&mut ui, w);
             out = ui.out;
         })?;
@@ -364,6 +399,7 @@ impl Page {
     }
 
     fn parts(&mut self, cx: &Cx) -> Result<()> {
+        slide(cx, &self.out.pills, &mut self.pills, &self.under)?;
         let (k, pal, kids) = (cx.scale, &cx.st.pal, self.root.Children()?);
         let area = (self.size.w, self.size.h);
         match self.out.ring {
@@ -597,7 +633,7 @@ impl Page {
         let time = cx.motion.bloom();
         let Some(((x, y), (r, q))) = at.zip(self.spot(p).and_then(|s| Some((s.r, s.glow?)))).filter(|_| !time.is_zero()) else { return Ok(()) };
         let c = cx.st.pal.glow;
-        let light = c.alpha((c.a * 3.2).min(0.5));
+        let light = c.alpha((c.a * 4.5).min(0.65));
         // Above what is painted, below what moves.
         let (host, above, x, y): (_, Visual, _, _) = match (p, &self.body) {
             (Place::Body(_), Some(b)) => (b.scroller.clone(), b.hover.visual.cast()?, x - b.area.x, y - b.area.y + b.scroll),
@@ -802,6 +838,13 @@ impl Surface {
         s.glass.move_to(s.shape(cx, r), None)?;
         s.page.paint(cx, &s.glass, what, r, false)?;
         Ok(s)
+    }
+    /// Come out of the point that asked for it, like a drop: it starts small there and flows into its shape.
+    pub fn bud(&self, cx: &Cx, at: (f32, f32)) -> Result<()> {
+        let Some(spring) = cx.motion.panel() else { return Ok(()) };
+        let (to, d) = (self.glass.target(), (36.0 * cx.scale).round());
+        self.glass.move_to(Shape { rect: rect(at.0 - d / 2.0, at.1 - d / 2.0, d, d), radius: d / 2.0 }, None)?;
+        self.glass.move_to(to, Some(spring))
     }
     fn shape(&self, cx: &Cx, r: Rect) -> Shape {
         Shape { rect: px(r, cx.scale), radius: views::radius(&self.what, r.h) * cx.scale }
