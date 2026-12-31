@@ -27,6 +27,8 @@ pub struct Bluetooth {
     pub name: String,
     pub connected: bool,
     pub battery: Option<u8>,
+    /// Set for what plays or records sound, which can be connected from here.
+    pub audio: Option<u128>,
 }
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct Net {
@@ -46,6 +48,10 @@ pub struct Net {
     /// The network that could not be joined last time.
     pub failed: Option<String>,
     pub devices: Vec<Bluetooth>,
+    /// The device being connected or disconnected.
+    pub busy: Option<String>,
+    /// The device that could not be connected last time.
+    pub bt_failed: Option<String>,
 }
 #[derive(Clone, Debug)]
 pub enum Cmd {
@@ -57,6 +63,10 @@ pub enum Cmd {
     Devices,
     WifiPower(bool),
     BluetoothPower(bool),
+    /// Connect or disconnect the headphones or speaker of this name.
+    Device(String, bool),
+    /// See whether that has happened; so many looks are left.
+    DeviceCheck(String, bool, u8),
     Connect(String, Option<String>),
     /// See whether joining this network has worked; so many looks are left, and whether to forget on failure.
     Check(String, u8, bool),
@@ -287,21 +297,25 @@ fn profile_for(ssid: &str, password: &str, auth: DOT11_AUTH_ALGORITHM, cipher: D
 fn paired() -> Vec<Bluetooth> {
     const CONNECTED: &HSTRING = h!("System.Devices.Aep.IsConnected");
     const BATTERY: &HSTRING = h!("{104EA319-6EE2-4701-BD47-8DDBF425BBE5} 2");
+    const CONTAINER: &HSTRING = h!("System.Devices.Aep.ContainerId");
+    let sound: Vec<u128> = crate::btaudio::drivers().iter().map(|d| d.container.to_u128()).collect();
     let ask = |selector: Result<HSTRING>| -> Result<Vec<Bluetooth>> {
-        let props: windows_collections::IIterable<HSTRING> = vec![CONNECTED.clone()].into();
+        let props: windows_collections::IIterable<HSTRING> = vec![CONNECTED.clone(), CONTAINER.clone()].into();
         let all = DeviceInformation::FindAllAsyncAqsFilterAndAdditionalProperties(&selector?, &props)?.join()?;
         Ok(all
             .into_iter()
             .filter_map(|d| {
                 let on = d.Properties().ok()?.Lookup(CONNECTED).ok().and_then(|v| v.cast::<windows::Foundation::IReference<bool>>().ok()?.Value().ok()).unwrap_or(false);
-                Some(Bluetooth { name: d.Name().ok()?.to_string(), connected: on, battery: None })
+                let container = d.Properties().ok()?.Lookup(CONTAINER).ok().and_then(|v| v.cast::<windows::Foundation::IReference<GUID>>().ok()?.Value().ok()).map(|g| g.to_u128());
+                Some(Bluetooth { name: d.Name().ok()?.to_string(), connected: on, battery: None, audio: container.filter(|c| sound.contains(c)) })
             })
             .collect())
     };
     let mut out = ask(BluetoothDevice::GetDeviceSelectorFromPairingState(true)).unwrap_or_default();
     for d in ask(BluetoothLEDevice::GetDeviceSelectorFromPairingState(true)).unwrap_or_default() {
         match out.iter_mut().find(|o| o.name == d.name) {
-            Some(o) => o.connected |= d.connected,
+            // For sound only the classic link counts: the low-energy one can stay after disconnecting.
+            Some(o) => o.connected |= o.audio.is_none() && d.connected,
             None => out.push(d),
         }
     }
@@ -355,8 +369,28 @@ pub fn start(post: Post<Net>) -> Sender<Cmd> {
         let mut cmd = Cmd::Refresh;
         loop {
             let scan = matches!(cmd, Cmd::Scan);
-            let devices = matches!(cmd, Cmd::Devices);
+            let devices = matches!(cmd, Cmd::Devices | Cmd::DeviceCheck(..));
+            let mut check = None;
             match cmd {
+                Cmd::Device(name, on) => {
+                    net.busy = None;
+                    net.bt_failed = None;
+                    // The shell already shows it as busy, so it has to hear back even if nothing changed.
+                    last = None;
+                    let mut sent = false;
+                    if let Some(c) = net.devices.iter().find(|d| d.name == name).and_then(|d| d.audio) {
+                        for d in crate::btaudio::drivers().iter().filter(|d| d.container.to_u128() == c) {
+                            sent |= d.ask(on).is_ok();
+                        }
+                    }
+                    if sent {
+                        net.busy = Some(name.clone());
+                        later(&own, 1000, Cmd::DeviceCheck(name, on, 12));
+                    } else if on {
+                        net.bt_failed = Some(name);
+                    }
+                }
+                Cmd::DeviceCheck(name, on, left) => check = Some((name, on, left)),
                 Cmd::Scanned(until) => {
                     // An answer can arrive just after its timeout, even during another scan.
                     if let Some(done) = pending.take_if(|s| s.notice.until == until) {
@@ -413,6 +447,19 @@ pub fn start(post: Post<Net>) -> Sender<Cmd> {
             net.scanning = pending.is_some();
             if devices {
                 net.devices = if net.bluetooth == Some(true) { paired() } else { vec![] };
+            }
+            // Another device may have been asked for since.
+            if let Some((name, on, left)) = check.filter(|c| net.busy.as_ref() == Some(&c.0)) {
+                if net.devices.iter().any(|d| d.name == name && d.connected == on) {
+                    net.busy = None;
+                } else if left > 0 {
+                    later(&own, 1000, Cmd::DeviceCheck(name, on, left - 1));
+                } else {
+                    net.busy = None;
+                    if on {
+                        net.bt_failed = Some(name);
+                    }
+                }
             }
             if last.as_ref() != Some(&net) {
                 last = Some(net.clone());

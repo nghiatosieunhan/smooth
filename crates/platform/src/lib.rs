@@ -5,6 +5,7 @@
 pub mod agents;
 pub mod apps;
 pub mod audio;
+mod btaudio;
 pub mod clipboard;
 pub mod files;
 pub mod image;

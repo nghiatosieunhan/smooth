@@ -414,11 +414,35 @@ pub fn body(ui: &mut Ui, q: Quick) {
                 let mut r = a.cut_top(48.0).inset(12.0, 2.0);
                 ui.p.icon(g::BLUETOOTH, r.cut_left(20.0), 15.0, if d.connected { c.accent } else { c.dim });
                 r.cut_left(12.0);
+                // Windows lets an app connect only what plays or records sound.
+                if d.audio.is_some() {
+                    let busy = st.net.busy.as_deref() == Some(&d.name);
+                    let label = match (d.connected, busy) {
+                        (false, false) => tr("Connect"),
+                        (false, true) => tr("Connecting…"),
+                        (true, false) => tr("Disconnect"),
+                        (true, true) => tr("Disconnecting…"),
+                    };
+                    let w = ui.p.measure(label, 13.0, 600) + 26.0;
+                    let b = r.cut_right(w).center(w, 28.0);
+                    if busy {
+                        ui.center(label, b, 12.5, 400, c.dim);
+                    } else {
+                        ui.button(b, None, label, Kind::Normal, Act::Device(d.name.clone(), !d.connected)).label = format!("{label}: {}", d.name);
+                    }
+                    r.cut_right(8.0);
+                }
                 if let Some(b) = d.battery {
-                    ui.right(&smooth_core::i18n::percent(b), r.cut_right(44.0), 12.5, 600, c.dim);
+                    ui.right(&smooth_core::i18n::percent(b), r.cut_right(40.0), 12.5, 600, c.dim);
+                    r.cut_right(8.0);
                 }
                 ui.text(&d.name, rect(r.x, r.y + 4.0, r.w, 20.0), 13.0, 600, c.text);
-                ui.text(if d.connected { tr("Connected") } else { tr("Paired") }, rect(r.x, r.y + 22.0, r.w, 16.0), 11.5, 400, c.dim);
+                let under = rect(r.x, r.y + 22.0, r.w, 16.0);
+                if !d.connected && st.net.bt_failed.as_deref() == Some(&d.name) {
+                    ui.text(tr("Could not connect"), under, 11.5, 400, c.warn);
+                } else {
+                    ui.text(if d.connected { tr("Connected") } else { tr("Paired") }, under, 11.5, 400, c.dim);
+                }
             }
         }
         Quick::Sound => {

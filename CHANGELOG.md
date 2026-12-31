@@ -3,6 +3,12 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## Unreleased
+
+### New
+
+- Paired Bluetooth headphones and speakers can be connected and disconnected from quick settings.
+
 ## 0.6.0
 
 ### New
