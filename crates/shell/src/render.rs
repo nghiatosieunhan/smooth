@@ -411,7 +411,9 @@ fn glass(p: &mut Painter, st: &State, r: Rect, radius: f32) {
         p.fill(rect(r.x - g, r.y - g + 5.0, r.w + 2.0 * g, r.h + 2.0 * g), radius + g, Color::BLACK.alpha(if st.pal.dark { 0.018 } else { 0.007 }));
     }
     p.fill_gradient(r, radius, &[(0.0, st.pal.tint.0), (1.0, st.pal.tint.1)], false);
-    p.stroke(r, radius, 1.0, st.pal.rim);
+    p.stroke(r, radius, 5.0, st.pal.rim.alpha(st.pal.rim.a * 0.07));
+    let rim: Vec<_> = smooth_compose::glass::RIM.iter().map(|&(at, part)| (at, st.pal.rim.alpha(st.pal.rim.a * part))).collect();
+    p.stroke_gradient(r, radius, 1.0, &rim);
 }
 
 /// One view the way the compositor would show it.

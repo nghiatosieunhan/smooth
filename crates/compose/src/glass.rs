@@ -37,6 +37,9 @@ pub enum Backdrop {
     Solid,
 }
 
+/// How bright the rim is on the way down, as parts of the palette's rim.
+pub const RIM: [(f32, f32); 4] = [(0.0, 1.0), (0.35, 0.28), (0.7, 0.14), (1.0, 0.62)];
+
 pub struct GlassStyle {
     pub backdrop: Backdrop,
     pub shadow: CompositionNineGridBrush,
@@ -45,7 +48,7 @@ pub struct GlassStyle {
 
 impl GlassStyle {
     pub fn new(gfx: &Rc<Gfx>, backdrop: Backdrop, scale: f32, strength: f32) -> Result<GlassStyle> {
-        let (reach, corner) = ((34.0 * scale).round(), (22.0 * scale).round());
+        let (reach, corner) = ((34.0 * scale).round(), (28.0 * scale).round());
         let inset = reach + corner;
         let n = (inset * 2.0) as u32 + 2;
         let px = shadow_pixels(n, reach, corner, strength);
@@ -108,6 +111,9 @@ pub struct Glass {
     frost: RefCell<Option<SpriteVisual>>,
 }
 
+/// Width of the glow inside the rim, in physical pixels.
+const GLOW: f32 = 5.0;
+
 const NAMES: [&HSTRING; 5] = [h!("px"), h!("py"), h!("w"), h!("h"), h!("r")];
 
 impl Glass {
@@ -156,6 +162,15 @@ impl Glass {
         line.StartAnimation(h!("CornerRadius"), &expr(h!("Vector2(Min(g.r, g.h / 2) - 0.5, Min(g.r, g.h / 2) - 0.5)"))?)?;
         let shape = c.CreateSpriteShapeWithGeometry(&line)?;
         shape.SetStrokeThickness(1.0)?;
+        // The light caught inside the thickness of the glass, just within the edge.
+        let inner = c.CreateRoundedRectangleGeometry()?;
+        let d = GLOW / 2.0;
+        inner.StartAnimation(h!("Offset"), &expr(&HSTRING::from(format!("Vector2(g.px - g.w * g.ax + {d}, g.py - g.h * g.ay + {d})")))?)?;
+        inner.StartAnimation(h!("Size"), &expr(&HSTRING::from(format!("Vector2(Max(g.w - {GLOW}, 0), Max(g.h - {GLOW}, 0))")))?)?;
+        inner.StartAnimation(h!("CornerRadius"), &expr(&HSTRING::from(format!("Vector2(Max(Min(g.r, g.h / 2) - {d}, 0), Max(Min(g.r, g.h / 2) - {d}, 0))")))?)?;
+        let glow = c.CreateSpriteShapeWithGeometry(&inner)?;
+        glow.SetStrokeThickness(GLOW)?;
+        rim.Shapes()?.Append(&glow)?;
         rim.Shapes()?.Append(&shape)?;
 
         let kids = root.Children()?;
@@ -208,7 +223,7 @@ impl Glass {
                 if let Ok(behind) = c.CreateHostBackdropBrush() {
                     // Raw blur washes colours out; put some life back.
                     let src = CompositionEffectSourceParameter::Create(h!("behind"))?;
-                    let fx = Effect::saturation(src.cast::<IGraphicsEffectSource>()?, if p.dark { 1.55 } else { 1.35 });
+                    let fx = Effect::saturation(src.cast::<IGraphicsEffectSource>()?, if p.dark { 1.85 } else { 1.65 });
                     let brush = c.CreateEffectFactory(&fx)?.CreateBrush()?;
                     brush.SetSourceParameter(h!("behind"), &behind)?;
                     self.backdrop.SetBrush(&brush)?;
@@ -247,12 +262,19 @@ impl Glass {
         tint.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(1.0, ui_color(p.tint.1))?)?;
         self.tint.SetBrush(&tint)?;
 
-        let rim = c.CreateLinearGradientBrush()?;
-        rim.SetStartPoint(Vector2 { X: 0.0, Y: 0.0 })?;
-        rim.SetEndPoint(Vector2 { X: 0.0, Y: 1.0 })?;
-        rim.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(0.0, ui_color(p.rim))?)?;
-        rim.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(1.0, ui_color(p.rim.alpha(p.rim.a * 0.3)))?)?;
-        self.rim.Shapes()?.GetAt(0)?.cast::<CompositionSpriteShape>()?.SetStrokeBrush(&rim)?;
+        // Lit from the top left, with the light coming out again at the bottom right.
+        let edge = |strength: f32| -> Result<CompositionLinearGradientBrush> {
+            let b = c.CreateLinearGradientBrush()?;
+            b.SetStartPoint(Vector2 { X: 0.0, Y: 0.0 })?;
+            b.SetEndPoint(Vector2 { X: 0.35, Y: 1.0 })?;
+            for (at, part) in RIM {
+                b.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(at, ui_color(p.rim.alpha(p.rim.a * part * strength)))?)?;
+            }
+            Ok(b)
+        };
+        for (i, strength) in [(0, 0.16), (1, 1.0)] {
+            self.rim.Shapes()?.GetAt(i)?.cast::<CompositionSpriteShape>()?.SetStrokeBrush(&edge(strength)?)?;
+        }
 
         self.shadow.SetBrush(&s.shadow)?;
         let r = s.shadow_reach;
